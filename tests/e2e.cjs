@@ -7,6 +7,7 @@
 //   sound   沒聲音、語音沒載到會先停下來；從背景回來聲音會接上；晚上點螢幕沒有聲音
 //   home    首頁：人數、狼人、牌、名字、試聽、玩法說明
 //   bugs    修過的問題：選單卡死、連點跳過人、發身分後忘記身分
+//   bare    什麼都不給的瀏覽器（在 LINE 裡面打開、封鎖 Cookie）：不能存資料，也要能從首頁玩到結果頁
 //   offline 裝好之後斷網，還能打開並念出語音；別的遊戲的快取不能被刪
 //   update  有新版：停在首頁自己換好；遊戲中不動，回到首頁才換
 // 整局流程在 robot.cjs，每個畫面的排版在 shots.cjs。
@@ -75,6 +76,7 @@ async function open(browser, { size = 'pad', sec = null, game = null, settings =
   };
   /** 同一個地方很快連點 n 下，不等網頁反應。 */
   p.taps = (q, n) => Promise.all(Array.from({ length: n }, () => [cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: q[0], y: q[1] }] }), cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })]).flat());
+  p.key = async (k) => { await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...k }); await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key }); };
   p.mid = async (sel) => { const b = await p.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   p.press = async (sel) => (await p.finger([await p.mid(sel)]))();
   return p;
@@ -310,6 +312,16 @@ const TESTS = {
     await p.locator('.name-input').nth(0).fill('阿華'); await p.locator('.name-input').nth(1).fill('阿華');
     assert.ok(await p.isDisabled('.start-bar .btn')); assert.ok((await p.textContent('.start-reason')).includes('重複'));
     await p.locator('.name-input').nth(1).fill('  '); await p.locator('.name-input').nth(2).focus(); assert.equal(await p.locator('.name-input').nth(1).inputValue(), '玩家 2'); assert.ok(await p.isEnabled('.start-bar .btn'));
+    // 用注音按 Enter 選字，不能跳到下一個人（Safari 會先說選完了，才送出 Enter）；沒在選字時按 Enter 才跳
+    const enter = (keyCode, ime) => p.evaluate(([code, choosing]) => {
+      const el = document.activeElement;
+      if (choosing) for (const type of ['compositionstart', 'compositionend']) el.dispatchEvent(new CompositionEvent(type));
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: code, bubbles: true, cancelable: true }));
+      return [...document.querySelectorAll('.name-input')].indexOf(document.activeElement);
+    }, [keyCode, ime]);
+    await p.locator('.name-input').nth(0).focus(); assert.equal(await enter(229, true), 0); assert.equal(await enter(13, true), 0); await sleep(150); assert.equal(await enter(13, false), 1);
+    await p.key({ key: 'Enter', windowsVirtualKeyCode: 229, text: '\r' }); // 認不出來的 Enter 會變成換行
+    assert.equal(await p.evaluate(() => [...document.querySelectorAll('.name-input')].indexOf(document.activeElement)), 2); assert.equal(await p.locator('.name-input').nth(1).inputValue(), '玩家 2');
     await p.evaluate(() => document.activeElement.blur()); await p.locator('.names').scrollIntoViewIfNeeded(); await sleep(200);
     const from = await p.mid('.drag-handle >> nth=0'); const to = await p.mid('.name-row >> nth=1');
     await (await p.finger([from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], [from[0] + to[0] - (await p.mid('.name-row >> nth=0'))[0], to[1]]], 100))();
@@ -434,6 +446,31 @@ const TESTS = {
     return runParts(parts);
   },
 
+  async bare(browser) {
+    const p = await open(browser, { size: 'phone', sec: 2, route: (x) => x.addInitScript(() => {
+      const no = { configurable: true, get() { throw new DOMException('不給用', 'SecurityError'); } };
+      for (const k of ['localStorage', 'sessionStorage', 'indexedDB', 'caches']) Object.defineProperty(window, k, no);
+      for (const k of ['serviceWorker', 'wakeLock', 'vibrate']) delete Navigator.prototype[k];
+      delete window.ResizeObserver;
+    }) });
+    const start = () => p.waitForSelector('.actions:not(.is-hidden) .btn-primary, .actions:not(.is-hidden) .btn', { timeout: 40000 }).then(() => sleep(650));
+    await p.press('[aria-label="人數減一"]'); await p.locator('.name-input').nth(0).fill('阿明');
+    await p.press('.start-bar .btn');
+    for (let i = 1; i <= 5; i++) {
+      await p.waitForFunction((n) => document.querySelector('.handoff-num')?.textContent === `${n} 號`, i, { timeout: 15000 }); await sleep(650);
+      await p.press('.btn-light'); await p.waitForSelector('.note'); await sleep(500);
+      await (await p.finger([await p.mid('.note-hint')], 400))(); await sleep(300); await p.press('text=看好了，傳給下一位');
+    }
+    await p.waitForSelector('text=開始天黑'); await sleep(1000); await p.press('text=開始天黑');
+    await p.waitForSelector('.screen-dawn', { timeout: 60000 });
+    await p.evaluate(() => { window.__hide(true); window.__hide(false); }); await go(p); // 切出去再回來，這局還在
+    await start(); await p.press('.actions .btn'); await p.waitForSelector('.seat.is-current', { state: 'attached' });
+    await pickMenu(p, 'text=結束這局'); await sleep(400); await p.click('.dialog .btn-primary');
+    assert.equal(await p.locator('.person').count(), 5); assert.ok((await p.textContent('.people')).includes('阿明'));
+    await sleep(1500); await p.press('text=再來一局'); await p.waitForSelector('.handoff-num'); assert.deepEqual(p.errors, []);
+    return '不能存資料、沒有離線功能，還是能從首頁玩到結果頁，再來一局也正常';
+  },
+
   async offline(browser) {
     const c = await browser.newContext(); const p = await c.newPage(); const errors = [];
     p.on('pageerror', (e) => errors.push(String(e)));
@@ -448,6 +485,7 @@ const TESTS = {
     await p.locator('.name-input').nth(0).fill('鑫'); // 比較少見的字在另一個字型檔
     await p.click('.start-bar .btn'); await p.waitForSelector('.handoff-num', { timeout: 15000 });
     assert.ok(await p.evaluate(() => document.fonts.check('700 100px "LXGW WenKai TC"', '鑫狼')), '斷網後少見的字沒有字型');
+    await p.goto(`${BASE}preview/`); assert.equal(p.url(), BASE); await p.waitForSelector('.screen-resume', { timeout: 5000 }); // 斷網又開錯網址，也要回到遊戲
     assert.deepEqual(errors, []);
     return `斷網後可以打開並開始，語音 ${r.voice} 句、字型 ${r.font} 個都在快取裡`;
   },

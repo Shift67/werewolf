@@ -1,11 +1,19 @@
 // 公開版本號和更新紀錄：只寫在這裡，畫面和 CHANGELOG.md 都照這份。
 // 每次上線版本號加 0.1（v1.9 的下一版是 v1.10），最新的放最上面，每版最多 6 條。
 
-export const VERSION = '1.3';
+export const VERSION = '1.4';
 
 export const CREDIT = 'by 大鼻子哥布林';
 
 export const CHANGELOG = [
+  {
+    version: '1.4',
+    items: [
+      '打注音按 Enter 選字時，不會跳到下一個人的名字',
+      '加減人數時，牌一次就排好，不會慢慢變大',
+      '打錯網址，或開到以前的預覽頁，會自動回到遊戲',
+    ],
+  },
   {
     version: '1.3',
     items: [

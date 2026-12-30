@@ -1,7 +1,7 @@
 // Service worker：第一次打開時把所有檔案（包含主持人語音）存起來，之後沒有網路也能玩。
 // 每次上線都要把這裡的版本改成跟 js/version.js 一樣（npm run check 會檢查），玩家才會換到新版。
 
-const CACHE = 'werewolf-v1.3';
+const CACHE = 'werewolf-v1.4';
 
 const FILES = [
   './',
@@ -109,8 +109,8 @@ self.addEventListener('fetch', (event) => {
     try {
       return await fetch(req);
     } catch (err) {
-      const shell = req.mode === 'navigate' && await cache.match('./index.html');
-      if (shell) return shell;
+      // 沒有網路又打錯網址：回到遊戲，不要停在錯誤頁
+      if (req.mode === 'navigate') return Response.redirect(self.registration.scope);
       throw err;
     }
   })());

@@ -3,6 +3,8 @@
 import { h } from './dom.js';
 import { cleanName, cutName, fillEmptyName } from '../game.js';
 
+const IME_MS = 100; // 選完字之後這麼久內的 Enter，是選字用的，不是要換下一格
+
 /**
  * getNames()：目前每個人的名字；setName(i, 文字)：打字時就更新；
  * commit()：一格打完了；reorder(order)：換順序，order 是原本的索引。
@@ -29,7 +31,8 @@ export function createNames({ getNames, setName, commit, reorder }) {
   }
 
   function row(name, i, n) {
-    let composing = false;
+    let composing = false; // 正在用注音之類的輸入法選字
+    let composedAt = -1e9;
     // 用 textarea：長名字會自動換行、整個名字都看得到（按 Enter 不會換行，而是跳到下一格）
     const input = h('textarea', {
       class: 'name-input',
@@ -48,18 +51,22 @@ export function createNames({ getNames, setName, commit, reorder }) {
       fitInput(input);
     };
     input.addEventListener('compositionstart', () => { composing = true; });
-    input.addEventListener('compositionend', () => { composing = false; limit(); setName(i, input.value); });
-    input.addEventListener('input', () => {
+    input.addEventListener('compositionend', () => { composing = false; composedAt = performance.now(); limit(); setName(i, input.value); });
+    // 按 Enter 選字時 Safari 會先說選完了，才送出 Enter。不分辨的話，名字打到一半就跳到下一個人
+    const choosing = () => composing || performance.now() - composedAt < IME_MS;
+    const goNext = () => { const next = inputs()[i + 1]; if (next) next.focus(); else input.blur(); };
+    input.addEventListener('input', (e) => {
       if (composing) fitInput(input); else limit();
       setName(i, input.value);
+      // 有些螢幕鍵盤的 Enter 認不出來，會直接變成換行
+      if ((e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') && !choosing()) goNext();
     });
     input.addEventListener('blur', () => finish(i, input));
     input.addEventListener('focus', () => input.select());
     input.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || composing || e.isComposing) return;
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || choosing()) return;
       e.preventDefault();
-      const next = inputs()[i + 1];
-      if (next) next.focus(); else input.blur();
+      goNext();
     });
     const handle = h('span', { class: 'drag-handle', role: 'button', tabindex: '-1', 'aria-label': `拖曳調整第 ${i + 1} 位的順序` },
       h('i'), h('i'), h('i'));

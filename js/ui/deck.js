@@ -24,7 +24,7 @@ export function createDeck() {
 
   function layout() {
     const n = cards().length;
-    const w = grid.clientWidth;
+    const w = el.clientWidth; // 量外框，不能量 grid：它的寬度是下面算出來的，會越算越大，牌要好幾格才到位
     if (!n || !w) return;
     const fit = (cols) => Math.floor((w - (cols - 1) * GAP) / cols);
     const rows = fit(n) >= MIN_W ? 1 : 2;
@@ -53,7 +53,8 @@ export function createDeck() {
     paint();
   }
 
-  const ro = 'ResizeObserver' in window ? new ResizeObserver(layout) : null;
-  ro?.observe(grid);
+  // 等下一格再排：在通知裡直接改大小，會再觸發一次通知
+  const ro = 'ResizeObserver' in window ? new ResizeObserver(() => requestAnimationFrame(layout)) : null;
+  ro?.observe(el);
   return { el, set, destroy() { ro?.disconnect(); } };
 }
