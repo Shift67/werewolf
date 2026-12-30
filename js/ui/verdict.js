@@ -7,7 +7,7 @@ import { roleCard } from './roleart.js';
 import { createCaption } from './caption.js';
 import { ensureSound } from './soundcheck.js';
 import { sayLines, stopVoice } from '../voice.js';
-import { checkWinner, num } from '../game.js';
+import { gameWinner, num, pendingOut } from '../game.js';
 import { playSound } from '../audio.js';
 import { vibrate } from '../device.js';
 
@@ -18,7 +18,8 @@ export function mount(root, ctx, state) {
   const g = state.game;
   const { kind, id, votes } = g.verdict;
   const out = kind === 'out';
-  const winner = checkWinner(g.players);
+  const pending = pendingOut(g);
+  const winner = gameWinner(g);
   const cap = createCaption();
   let timer = 0;
   let stage;
@@ -49,7 +50,7 @@ export function mount(root, ctx, state) {
   }
 
   const btn = h('button', { type: 'button', class: `btn btn-block ${out ? 'btn-light' : 'btn-primary'}` },
-    winner ? '看結果' : out ? '留遺言' : '天黑');
+    pending ? pending.spec.button : winner ? '看結果' : out ? '留遺言' : '天黑');
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     // 沒有人出局就直接天黑，先確認主持人的聲音

@@ -4,8 +4,7 @@
 // - 什麼時候播什麼、畫面什麼時候開闔，全部由 js/night.js 的時間表決定，和角色有沒有活著、做完了沒有無關。
 // - 這個檔案不能呼叫 playSound、vibrate，也不能在 console 印任何東西。
 // - 換角色之前先把 DOM 清掉，不是蓋住。中斷時也是立刻清掉。
-// - 女巫的語音永遠同一句；被殺的號碼只出現在女巫自己的畫面上。
-// - 預言家的兩種結果版面、顏色完全一樣，不能因為是狼人就用紅色。
+// - 每個角色的畫面寫在 js/roles/，同樣要守規矩：同一種情況以外的提示不能出現，兩種答案的版面、顏色要一樣。
 
 import { h, hush, setStage } from './dom.js';
 import { roleArt } from './roleart.js';
@@ -15,10 +14,8 @@ import { createNightRunner, planNight } from '../night.js';
 import { playLine, stopVoice, lineMs, setForced } from '../voice.js';
 import { startAmbient, stopAmbient } from '../audio.js';
 import { afterPaint } from '../device.js';
-import { NIGHT_SECONDS, HOLD_MS, NIGHT_GAP_DEG, TAP_GUARD_MS } from '../config.js';
-import {
-  num, nightPhases, wolfChoices, witchView, seerChoices, isSafeNight, spreadAngles, facing, ROLE_LABEL, WOLF, WITCH, SEER,
-} from '../game.js';
+import { HOLD_MS, NIGHT_GAP_DEG, TAP_GUARD_MS } from '../config.js';
+import { ROLE, isWolfSide, num, nightPhases, spreadAngles, facing } from '../game.js';
 
 export function mount(root, ctx, state, { from = 'intro' } = {}) {
   const game = () => ctx.store.get().game;
@@ -73,7 +70,7 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
       afterPaint(() => { pressedAt = performance.now(); });
       fn();
     }
-    const el = h('div', { class: `night-board${phase === WOLF ? ' is-wolf' : ''}` }, seats, center);
+    const el = h('div', { class: `night-board${isWolfSide(phase) ? ' is-wolf' : ''}` }, seats, center);
     return {
       el,
       /** choices：可以點的人；selected：選中的人；lines：中間的字；actions：[[文字, 動作, 是不是次要]] */
@@ -87,7 +84,7 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
           else b.removeAttribute('aria-pressed');
         });
         center.replaceChildren(
-          h('p', { class: 'night-role' }, roleArt(phase), ROLE_LABEL[phase]),
+          h('p', { class: 'night-role' }, roleArt(phase), ROLE[phase].name),
           ...lines.map((t, i) => h('p', { class: i === 0 ? 'night-main' : 'night-sub' }, t)),
           ...actions.map(([label, fn, quiet]) => h('button', {
             type: 'button', class: `night-btn${quiet ? ' is-quiet' : ''}`, onClick: () => press(fn),
@@ -103,84 +100,14 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
     };
   }
 
-  // ---------- 三個角色 ----------
-  const ROLE_VIEW = {
-    [WOLF](b) {
-      const g = game();
-      if (isSafeNight(g.rules, g.round)) {
-        const alone = g.players.filter((p) => p.role === WOLF).length === 1;
-        b.paint({ lines: ['第一晚不殺人', alone ? '這局只有你一個狼人' : '認一下同伴'] });
-        return;
-      }
-      const t = g.night.wolfTarget;
-      b.paint({
-        choices: wolfChoices(g),
-        selected: t,
-        onPick: (id) => { ctx.actions.wolfPick(id); refresh(); },
-        lines: t == null ? ['選一個人', '不選就是空刀'] : [`${num(t)} 號`, '可以改，時間到才算'],
-        actions: t == null ? [] : [['改成空刀', () => { ctx.actions.wolfPick(null); refresh(); }, true]],
-      });
-    },
-
-    [WITCH](b, ui) {
-      const g = game();
-      const v = witchView(g);
-      const { saved, poison } = g.night;
-      if (v.safe) { b.paint({ lines: ['第一晚不殺人', '今晚不能用藥'] }); return; }
-      if (saved) { b.paint({ lines: ['已經用了解藥'] }); return; }
-      if (poison != null) { b.paint({ selected: poison, lines: [`已經對 ${num(poison)} 號下毒`] }); return; }
-      const canPoison = v.poisonChoices.length > 0;
-      if (ui.pick != null) {
-        b.paint({
-          choices: v.poisonChoices,
-          selected: ui.pick,
-          onPick: (id) => { ui.pick = id; refresh(); },
-          lines: [`毒 ${num(ui.pick)} 號？`],
-          actions: [
-            ['確定下毒', () => { ctx.actions.witchPoison(ui.pick); refresh(); }],
-            ['先不要', () => { ui.pick = null; refresh(); }, true],
-          ],
-        });
-        return;
-      }
-      const lines = [];
-      if (v.showVictim) lines.push(v.victim == null ? '今晚沒有人被殺' : `今晚被殺的是 ${num(v.victim)} 號`);
-      if (v.selfBlocked) lines.push('不能自救');
-      if (canPoison) lines.push('要下毒就點號碼');
-      if (!lines.length) lines.push(g.potions.save || g.potions.poison ? '沒有可以用的藥' : '兩瓶藥都用完了');
-      b.paint({
-        choices: v.poisonChoices,
-        onPick: (id) => { ui.pick = id; refresh(); },
-        lines,
-        actions: v.canSave ? [[`救 ${num(v.victim)} 號`, () => { ctx.actions.witchSave(); refresh(); }]] : [],
-      });
-    },
-
-    [SEER](b, ui) {
-      const g = game();
-      const done = g.night.checked;
-      if (done != null) {
-        // 兩種結果只差兩個字，版面、顏色、停留時間都一樣
-        const isWolf = g.players[done].role === WOLF;
-        b.paint({ selected: done, lines: [`${num(done)} 號是${isWolf ? '狼人' : '好人'}`] });
-        return;
-      }
-      b.paint({
-        choices: seerChoices(g),
-        selected: ui.pick,
-        onPick: (id) => { ui.pick = id; refresh(); },
-        lines: ui.pick == null ? ['選一個人'] : [`${num(ui.pick)} 號`],
-        actions: ui.pick == null ? [] : [['查驗', () => { ctx.actions.seerCheck(ui.pick); refresh(); }]],
-      });
-    },
-  };
-
   function build(phase) {
     const b = board(phase);
     const bar = h('i', { class: 'night-time-bar' });
     const ui = { pick: null };
     const alive = game().players.some((p) => p.role === phase && p.alive);
-    refresh = () => (alive ? ROLE_VIEW[phase](b, ui) : b.paint({ lines: ['無人行動'] }));
+    const redraw = () => refresh?.();
+    const act = (type, target) => { ctx.actions.nightAct(type, target); redraw(); };
+    refresh = () => b.paint(alive ? ROLE[phase].night.view({ g: game(), ui, act, redraw }) : { lines: ['無人行動'] });
     lid.el.replaceChildren(h('div', { class: 'night' },
       h('div', { class: 'night-time', 'aria-hidden': 'true' }, bar), b.el));
     countdown = { bar, from: null, ms: 0 };
@@ -234,7 +161,7 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
 
   const phases = nightPhases(g0);
   const runner = createNightRunner({
-    plan: planNight(g0, phases, NIGHT_SECONDS, lineMs, from),
+    plan: planNight(g0, phases, lineMs, from),
     onStall: () => ctx.interrupt(),
     // 萬一有一步出錯，照樣走下一步，不能讓大家閉著眼睛一直等
     onEvent(e, at) { try { step(e, at); } catch (error) { hush(error); } },

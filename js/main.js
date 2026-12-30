@@ -1,9 +1,10 @@
 // 進入點：載入設定、畫面切換、中斷與重新整理後的「繼續」。
 
 import { createStore, IN_GAME } from './state.js';
-import { loadSettings, saveSettings } from './settings.js';
+import { loadSettings, sanitizeSettings, saveSettings } from './settings.js';
 import { remove } from './storage.js';
-import { cleanName } from './game.js';
+import { ROLE, cleanName, usableExtras } from './game.js';
+import { modeOf } from './modes.js';
 import { initAudio, wakeAudio, warmTap, playSound, setInterruptHandler, setSoundMuted, getContext } from './audio.js';
 import { loadVoice, unlockVoice, stopVoice, setMuted } from './voice.js';
 import { installGuards, keepAwake, primeAwake, afterPaint } from './device.js';
@@ -17,6 +18,7 @@ import * as setupUI from './ui/setup.js';
 import * as dealingUI from './ui/dealing.js';
 import * as nightUI from './ui/night.js';
 import * as dayUI from './ui/day.js';
+import * as outactUI from './ui/outact.js';
 import * as votingUI from './ui/voting.js';
 import * as verdictUI from './ui/verdict.js';
 import * as resultUI from './ui/result.js';
@@ -26,6 +28,7 @@ const VIEWS = {
   DEALING: dealingUI,
   NIGHT: nightUI,
   DAWN: dayUI.dawn,
+  OUTACT: outactUI,
   WORDS: dayUI.words,
   SPEAK: dayUI.speak,
   VOTING: votingUI,
@@ -103,6 +106,8 @@ const ctx = {
   assetsReady: (names) => Promise.race([Promise.all([texturesReady, fontsReady(names.join(''))]), wait(2000)]),
   getSettings: () => settings,
   saveSettings: (s) => { settings = s; saveSettings(s); },
+  /** 換模式：名字留著，人數和規則換成那個模式的預設。 */
+  setMode: (mode) => { ctx.saveSettings(sanitizeSettings({ mode, names: settings.names, muted: settings.muted })); render({ force: true }); },
   soundOn: () => !settings.muted,
   isMuted: () => settings.muted,
   setMuted: (v) => { settings.muted = v; saveSettings(settings); applyMute(); },
@@ -121,6 +126,8 @@ const ctx = {
     actions.startGame({
       names: settings.names.slice(0, settings.count).map(cleanName),
       wolves: settings.wolves,
+      mode: settings.mode,
+      extras: usableExtras(modeOf(settings.mode), settings.count, settings.extras),
       rules: { ...settings.rules },
       angles: settings.angles,
     });
@@ -137,7 +144,7 @@ function render({ force = false, options = {} } = {}) {
   if (gate) return;
   const s = store.get();
   const g = s.game;
-  const key = `${s.screen}-${{ WORDS: g?.words, SPEAK: g?.speak, TIEBREAK: g?.tie }[s.screen]?.pos ?? ''}`;
+  const key = `${s.screen}-${{ WORDS: g?.words?.pos, SPEAK: g?.speak?.pos, TIEBREAK: g?.tie?.pos, OUTACT: `${g?.outAct?.id}${g?.outAct?.done}` }[s.screen] ?? ''}`;
   if (turnKey && turnKey !== key) turned(); // 剛打開的第一頁前面沒有東西可以連點，不用擋
   turnKey = key;
   keepAwake(IN_GAME.has(s.screen));
@@ -321,7 +328,7 @@ function boot() {
   registerServiceWorker();
   loadVoice();
   applyMute();
-  fontsReady('狼人預言家女巫平民祕');
+  fontsReady(`${Object.values(ROLE).map((r) => r.name).join('')}祕`);
 
   setInterruptHandler(interrupt);
   document.addEventListener('visibilitychange', () => {

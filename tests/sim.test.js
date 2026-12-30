@@ -2,8 +2,7 @@
 // 1. 隨機亂按：每局都要能結束，不能卡住，也不能選到已出局的人。
 // 2. 亂玩和認真玩：好人亂投，和好人跟著預言家的查驗結果投，比較好人勝率。
 import assert from 'node:assert/strict';
-import * as G from '../js/game.js';
-import { createStore } from '../js/state.js';
+import { OLD as G, createStore } from './v14-api.js';
 
 const GAMES = Number(process.argv[2]) || 1000;
 const rnd = (k) => Math.floor(Math.random() * k);

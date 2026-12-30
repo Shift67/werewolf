@@ -32,9 +32,10 @@ python3 -m http.server 8765
 
 | 想改什麼 | 改哪裡 |
 |---|---|
-| 秒數、音量、人數表 | `js/config.js`，每個數字都有註解 |
-| 主持人的台詞 | `data/voice-lines.json`，改完跑 `python3 scripts/build-voice.py --all` |
-| 規則和勝負 | `js/game.js` |
+| 角色、規則、模式 | 先看 `docs/add-role.md` |
+| 音量、白天的時間 | `js/config.js`，每個數字都有註解 |
+| 主持人的台詞 | 角色的在 `js/roles/`，其他在 `data/common-lines.json`，改完看 `docs/add-role.md` |
+| 人數表和勝負 | `js/modes.js` |
 | 晚上的流程 | `js/night.js`（時間表不能看角色活著沒有，會洩漏身分） |
 | 顏色 | `css/style.css` 最上面。紅色只能代表狼人，看身分的紙條不能用 |
 | 畫面上的字 | 改完跑 `npm run check`，說缺字的話再跑 `python3 scripts/build-fonts.py` |
@@ -59,7 +60,7 @@ python3 -m http.server 8765
 
 ## 每次上線
 
-1. 版本號加 0.1，改 `js/version.js`、`CHANGELOG.md`、`sw.js` 的快取版本。
+1. 版本號加 0.1，改 `js/version.js`，再跑 `npm run sync`。
 2. 跑 `npm test` 和 `npm run check`。
 3. 開著伺服器，跑瀏覽器測試（需要 Playwright）。一次跑一個，電腦太忙結果會不準：
    - `node tests/robot.cjs 40`：機器人用觸控玩 40 局，每一步都跟規則對答案，中間會亂搗蛋

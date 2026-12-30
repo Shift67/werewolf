@@ -1,52 +1,18 @@
 // 遊戲純規則：分配身分、夜晚結算、發言順序、投票、勝負。
 // 這個檔案不碰 DOM、不碰 localStorage，方便用 node 跑單元測試。
 
-import { MIN_PLAYERS, MAX_PLAYERS, NAME_MAX, NAME_MAX_WIDE, PRESETS } from './config.js';
+import { MIN_PLAYERS, MAX_PLAYERS, NAME_MAX, NAME_MAX_WIDE } from './config.js';
+import { ROLE, ROLES, isWolfSide } from './roles/index.js';
+import { MODES, modeOf } from './modes.js';
+import { aliveIds, num, resolveNight } from './effects.js';
 
-export { MIN_PLAYERS, MAX_PLAYERS };
-
-export const WOLF = 'wolf';
-export const SEER = 'seer';
-export const WITCH = 'witch';
-export const VILLAGER = 'villager';
-export const ROLES = [WOLF, SEER, WITCH, VILLAGER];
-
-export const ROLE_LABEL = {
-  [WOLF]: '狼人',
-  [SEER]: '預言家',
-  [WITCH]: '女巫',
-  [VILLAGER]: '平民',
-};
-
-// 看身分時的一句話說明。四句都是 11 個字，從背面透光或餘光看不出差別。
-export const ROLE_DESC = {
-  [WOLF]: '每晚選一個好人讓他出局',
-  [SEER]: '每晚查一個人是不是狼人',
-  [WITCH]: '解藥和毒藥整局各用一次',
-  [VILLAGER]: '沒有技能，靠發言找狼人',
-};
-
-// 首頁的牌和玩法說明用的介紹，可以比較長。
-export const ROLE_DETAIL = {
-  [WOLF]: '每晚選一個人讓他出局。同伴一起睜眼，用手勢討論，不要出聲。白天要裝成好人。',
-  [SEER]: '每晚查一個人，平板會告訴你他是狼人還是好人。',
-  [WITCH]: '解藥救當晚被殺的人，毒藥讓一個人出局。整局各用一次，同一晚只能用一瓶。',
-  [VILLAGER]: '沒有技能，靠聽大家發言和投票，把狼人找出來。',
-};
-
-/** 畫面上和語音念的號碼：座位從 1 開始。 */
-export const num = (id) => id + 1;
+export { MIN_PLAYERS, MAX_PLAYERS, ROLE, ROLES, isWolfSide, num };
+export { isSafeNight } from './effects.js';
 
 // ---------- 人數和角色 ----------
 
-export function clampPlayers(n) {
-  const v = Math.round(Number(n));
-  if (!Number.isFinite(v)) return MIN_PLAYERS;
-  return Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, v));
-}
-
-export function preset(n) {
-  return { ...PRESETS[clampPlayers(n)] };
+export function preset(n, mode = MODES[0]) {
+  return { ...mode.presets[n] };
 }
 
 /** 狼人最多幾個：開局時狼人要少於好人。 */
@@ -54,14 +20,24 @@ export function maxWolves(n) {
   return Math.ceil(n / 2) - 1;
 }
 
-export function roleCounts(n, wolves) {
-  return { [WOLF]: wolves, [SEER]: 1, [WITCH]: 1, [VILLAGER]: n - wolves - 2 };
+/** 設定頁打開的角色裡，這個人數真的能用的。 */
+export function usableExtras(mode, n, on) {
+  return mode.roles.optional.filter((id) => on.includes(id) && n >= ROLE[id].toggle.min);
 }
 
-export function validateRoles(n, wolves) {
-  if (!Number.isInteger(n) || n < MIN_PLAYERS || n > MAX_PLAYERS) return { ok: false, reason: `要 ${MIN_PLAYERS} 到 ${MAX_PLAYERS} 個人` };
+/** 每種角色幾個。extras：另外打開的角色，開一個就少一個平民。 */
+export function roleCounts(n, wolves, extras = [], mode = MODES[0]) {
+  const { pack, fixed, fill } = mode.roles;
+  const singles = [...fixed, ...extras];
+  return Object.fromEntries(ROLES.map((r) => [r, r === pack ? wolves
+    : r === fill ? n - wolves - singles.length : Number(singles.includes(r))]));
+}
+
+export function validateRoles(n, wolves, extras = [], mode = MODES[0]) {
+  if (!Number.isInteger(n) || n < mode.min || n > mode.max) return { ok: false, reason: `要 ${mode.min} 到 ${mode.max} 個人` };
   if (!Number.isInteger(wolves) || wolves < 1) return { ok: false, reason: '至少要有 1 個狼人' };
   if (wolves > maxWolves(n)) return { ok: false, reason: '狼人要比好人少' };
+  if (roleCounts(n, wolves, extras, mode)[mode.roles.fill] < 0) return { ok: false, reason: '角色比人還多' };
   return { ok: true, reason: '' };
 }
 
@@ -91,9 +67,9 @@ export function shuffle(list, randInt = cryptoRandomInt) {
   return a;
 }
 
-/** 依座位順序建立玩家，身分隨機分配。out：{ by: 'wolf' | 'poison' | 'both' | 'vote', round } */
-export function assignRoles(names, wolves, randInt = cryptoRandomInt) {
-  const c = roleCounts(names.length, wolves);
+/** 依座位順序建立玩家，身分隨機分配。out：{ by: 怎麼出局的（js/effects.js 的 OUT_TEXT）, round } */
+export function assignRoles(names, wolves, randInt = cryptoRandomInt, extras = [], mode = MODES[0]) {
+  const c = roleCounts(names.length, wolves, extras, mode);
   const roles = shuffle(ROLES.flatMap((r) => Array(c[r]).fill(r)), randInt);
   return names.map((name, i) => ({ id: i, name, role: roles[i], alive: true, out: null }));
 }
@@ -220,9 +196,7 @@ export function facing(angles, ids) {
   return normAngle((Math.atan2(x, y) * 180) / Math.PI);
 }
 
-export function alivePlayers(players) {
-  return players.filter((p) => p.alive);
-}
+export const alivePlayers = (players) => players.filter((p) => p.alive);
 
 /** 從 fromId 的下一個座位開始（順時針）找第一個存活的人。 */
 export function nextAliveAfter(players, fromId) {
@@ -253,65 +227,23 @@ export function firstSpeaker(players, deadIds, randInt = cryptoRandomInt) {
 }
 
 // ---------- 夜晚 ----------
-// night：{ wolfTarget, saved, poison, checked }
-// - wolfTarget：狼人選的人（null 是空刀）
-// - saved：今晚有沒有用解藥
-// - poison：今晚毒了誰
-// - checked：預言家今晚查了誰
+// 今晚的狀態：{ phase, accepting, acts }，acts 是大家登記的效果，結算在 js/effects.js。
 
 export function newNight() {
-  return { phase: 'intro', accepting: false, wolfTarget: null, saved: false, poison: null, checked: null };
+  return { phase: 'intro', accepting: false, acts: [] };
 }
 
-export function isSafeNight(rules, round) {
-  return !!rules.safeFirst && round === 1;
-}
+/** 這局有哪些角色，照身分牌的順序。 */
+export const rolesIn = (players) => ROLES.filter((r) => players.some((p) => p.role === r));
 
-export function firstKillNight(rules) {
-  return rules.safeFirst ? 2 : 1;
-}
+/** 晚上會睜眼的角色，照睜眼的順序。 */
+const nightRoles = (players) => rolesIn(players).filter((r) => ROLE[r].night)
+  .sort((a, b) => ROLE[a].night.order - ROLE[b].night.order);
 
-/** 今晚狼人可以選誰（包含自己和同伴）。 */
-export function wolfChoices(game) {
-  return isSafeNight(game.rules, game.round) ? [] : alivePlayers(game.players).map((p) => p.id);
-}
-
-/** 女巫現在看得到什麼、可以做什麼。 */
-export function witchView(game) {
-  const { players, rules, round, potions, night } = game;
-  const witch = players.find((p) => p.role === WITCH);
-  const usedTonight = night.saved || night.poison != null;
-  if (isSafeNight(rules, round)) {
-    return { safe: true, usedTonight: false, showVictim: false, victim: null, canSave: false, selfBlocked: false, poisonChoices: [] };
-  }
-  // 解藥還在、今晚也還沒用藥，才看得到今晚被殺的是誰
-  const showVictim = potions.save;
-  const victim = showVictim ? night.wolfTarget : null;
-  const selfBlocked = victim === witch.id && round !== firstKillNight(rules);
-  return {
-    safe: false,
-    usedTonight,
-    showVictim,
-    victim,
-    selfBlocked,
-    canSave: showVictim && victim != null && !usedTonight && !selfBlocked,
-    poisonChoices: potions.poison && !usedTonight
-      ? alivePlayers(players).filter((p) => p.id !== witch.id).map((p) => p.id) : [],
-  };
-}
-
-/** 預言家可以查誰：其他存活的人，一晚一次。 */
-export function seerChoices(game) {
-  if (game.night.checked != null) return [];
-  return game.players.filter((p) => p.alive && p.role !== SEER).map((p) => p.id);
-}
-
-/** 當晚的死亡一起結算。回傳 [{ id, by }]，照號碼小到大。 */
-export function nightDeaths(night) {
-  const by = new Map();
-  if (night.wolfTarget != null && !night.saved) by.set(night.wolfTarget, 'wolf');
-  if (night.poison != null) by.set(night.poison, by.has(night.poison) ? 'both' : 'poison');
-  return [...by].map(([id, b]) => ({ id, by: b })).sort((a, b) => a.id - b.id);
+/** 今晚要叫哪些角色。公開身分、而且大家已經看到他出局的角色才跳過。 */
+export function nightPhases(game) {
+  return nightRoles(game.players).filter((role) => (
+    !game.rules.reveal || game.players.some((p) => p.role === role && p.alive)));
 }
 
 export function eliminate(players, deaths, round) {
@@ -321,30 +253,16 @@ export function eliminate(players, deaths, round) {
   });
 }
 
-/** 結果頁的每晚紀錄。entry 是 log 的一筆，回傳三句話。 */
+/** 結果頁的每晚紀錄。entry 是 log 的一筆，回傳每個角色一句話。 */
 export function nightStory(game, entry) {
-  const { round, wolfTarget, saved, poison, checked } = entry;
   // 出局的那一晚還有行動，之後才沒有
-  const acting = (role) => game.players.some((p) => p.role === role && (p.alive || p.out.round >= round));
-  const safe = isSafeNight(game.rules, round);
-  let witch = '沒有用藥';
-  if (!acting(WITCH)) witch = '已出局';
-  else if (safe) witch = '不能用藥';
-  else if (saved) witch = `救了 ${num(wolfTarget)} 號`;
-  else if (poison != null) witch = `毒了 ${num(poison)} 號`;
-  let seer = '沒有查驗';
-  if (!acting(SEER)) seer = '已出局';
-  else if (checked != null) seer = `查 ${num(checked)} 號，是${game.players[checked].role === WOLF ? '狼人' : '好人'}`;
-  return [
-    [ROLE_LABEL[WOLF], safe ? '第一晚不殺人' : wolfTarget == null ? '空刀' : `選了 ${num(wolfTarget)} 號`],
-    [ROLE_LABEL[WITCH], witch],
-    [ROLE_LABEL[SEER], seer],
-  ];
+  const acting = (role) => game.players.some((p) => p.role === role && (p.alive || p.out.round >= entry.round));
+  return nightRoles(game.players).map((r) => [ROLE[r].name, acting(r) ? ROLE[r].night.story(game, entry) : '已出局']);
 }
 
 /** 結果頁：這一晚的結果。 */
 export function nightResult(entry) {
-  const dead = nightDeaths(entry).map((d) => `${num(d.id)} 號`);
+  const dead = resolveNight(entry.acts).map((d) => `${num(d.id)} 號`);
   return dead.length ? `${dead.join('、')}出局` : '平安夜';
 }
 
@@ -366,16 +284,19 @@ export function dayStory(entry) {
   return { title: entry.again ? '重新投票' : '投票', lines, end };
 }
 
-/** 今晚要叫哪些角色。公開身分、而且大家已經看到他出局的角色才跳過。 */
-export function nightPhases(game) {
-  return [WOLF, WITCH, SEER].filter((role) => (
-    !game.rules.reveal || game.players.some((p) => p.role === role && p.alive)));
+// ---------- 出局時的行動 ----------
+
+/** 剛出局、而且還可以行動的人：{ id, spec }，沒有就是 null。 */
+export function pendingOut(game) {
+  const p = game.players.find((x) => !x.alive && x.out.round === game.round
+    && ROLE[x.role].onOut?.when(x.out) && !game.outLog.some((e) => e.id === x.id));
+  return p ? { id: p.id, spec: ROLE[p.role].onOut } : null;
 }
 
 // ---------- 投票 ----------
 
 export function voteChoices(players, restrict = null) {
-  return alivePlayers(players).map((p) => p.id).filter((id) => !restrict || restrict.includes(id));
+  return aliveIds(players).filter((id) => !restrict || restrict.includes(id));
 }
 
 /** 投票的顏色：高彩度，每一票隨機一個，連續兩票不會同色。沒有紅色，紅色只代表狼人。 */
@@ -399,17 +320,20 @@ export function tallyVotes(ballots, candidates) {
 
 // ---------- 勝負 ----------
 
-/** 先檢查狼人是不是全部出局（好人贏），再檢查狼人數有沒有追上好人（狼人贏）。 */
-export function checkWinner(players) {
-  const alive = alivePlayers(players);
-  const wolves = alive.filter((p) => p.role === WOLF).length;
-  if (wolves === 0) return 'good';
-  if (wolves >= alive.length - wolves) return 'wolf';
-  return null;
+/** 還活著的人，兩邊各幾個。 */
+export function teamCounts(players) {
+  const c = { wolf: 0, good: 0 };
+  for (const p of players) if (p.alive) c[ROLE[p.role].team] += 1;
+  return c;
 }
 
-export function isWinner(player, winner) {
-  if (winner === 'good') return player.role !== WOLF;
-  if (winner === 'wolf') return player.role === WOLF;
-  return false;
+/** 哪一邊贏了，還沒分出勝負是 null。條件寫在 js/modes.js。 */
+export function checkWinner(players, mode = MODES[0]) {
+  const c = teamCounts(players);
+  return mode.wins.find((w) => w.when(c))?.team ?? null;
 }
+
+/** 這一局現在有沒有人贏。 */
+export const gameWinner = (game) => checkWinner(game.players, modeOf(game.mode));
+
+export const isWinner = (player, winner) => ROLE[player.role].team === winner;

@@ -1692,7 +1692,28 @@ html[data-muted] .mute-tag {
 }
 
 /* 「忘記身分」選名字是用點的，不是一碰就算 */
-.peek .vote-btn { touch-action: manipulation; }
+.peek .vote-btn,
+.screen-outact .vote-btn { touch-action: manipulation; }
+
+/* 出局的人選人帶走：選中的是藍的，上面一條細線是剩下的時間 */
+.screen-outact .vote-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: #FFFFFF;
+}
+
+.out-time {
+  flex: none;
+  height: 4px;
+  margin: 8px 0;
+  background: var(--line);
+}
+
+.out-time i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+}
 
 .vote-num {
   font-size: var(--num, 40px);

@@ -4,12 +4,12 @@
 // 完全不看角色是不是活著、做完了沒有。不要在這裡加任何會提早結束或拖長的條件。
 
 import { NIGHT_SETTLE_MS, BLACK_MS, WARN_SECONDS, LID_MS, STALL_MS } from './config.js';
-import { isSafeNight } from './game.js';
+import { ROLE, isSafeNight } from './game.js';
 
-/** 每個階段要念的句子。 */
+/** 每個階段要念的句子。有寫「第一晚不殺人」專用台詞（open_safe）的角色才換句子。 */
 export function phaseLines(phase, safe) {
   if (phase === 'intro') return { open: 'night' };
-  return { open: phase === 'wolf' && safe ? 'wolf_open_safe' : `${phase}_open`, close: `${phase}_close` };
+  return { open: safe && ROLE[phase].lines.open_safe ? `${phase}_open_safe` : `${phase}_open`, close: `${phase}_close` };
 }
 
 /**
@@ -55,12 +55,12 @@ export function buildNight({ phases, seconds, safe, lineMs, resumed = false }) {
 }
 
 /** 這一局、從哪個階段開始的時間表。from 是中斷時的階段；前面一定重播「天黑，請閉眼」。 */
-export function planNight(game, phases, secondsTable, lineMs, from = 'intro') {
+export function planNight(game, phases, lineMs, from = 'intro') {
   const at = phases.indexOf(from);
   return buildNight({
     phases: at > 0 ? phases.slice(at) : phases,
     resumed: at > 0,
-    seconds: secondsTable[game.rules.speed] || secondsTable.normal,
+    seconds: Object.fromEntries(phases.map((r) => [r, ROLE[r].night.seconds[game.rules.speed] || ROLE[r].night.seconds.normal])),
     safe: isSafeNight(game.rules, game.round),
     lineMs,
   });

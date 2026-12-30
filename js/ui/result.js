@@ -6,26 +6,21 @@ import { roleArt, roleCard } from './roleart.js';
 import { createCaption } from './caption.js';
 import { sayLines, stopVoice } from '../voice.js';
 import { playSound } from '../audio.js';
-import { WOLF, dayStory, isWinner, nightResult, nightStory, num } from '../game.js';
+import { ROLE, dayStory, isWinner, nightResult, nightStory, num, teamCounts } from '../game.js';
+import { OUT_TEXT } from '../effects.js';
+import { modeOf } from '../modes.js';
 
 const VOICE_AFTER_MS = 700; // 先聽到音效，主持人再開口
 
-const TITLE = { good: '好人獲勝', wolf: '狼人獲勝', ended: '這局提前結束' };
+const ENDED = { title: '這局提前結束', art: 'eye', reason: () => '沒有分出勝負，身分如下' };
 
-function reason(g, winner) {
-  if (winner === 'good') return '狼人全部出局';
-  if (winner === 'ended') return '沒有分出勝負，身分如下';
-  const alive = g.players.filter((p) => p.alive);
-  const wolves = alive.filter((p) => p.role === WOLF).length;
-  return `剩下 ${wolves} 個狼人、${alive.length - wolves} 個好人，擋不住了`;
-}
-
-const OUT_TEXT = {
-  wolf: (n) => `第 ${n} 晚被狼人殺`,
-  poison: (n) => `第 ${n} 晚被毒`,
-  both: (n) => `第 ${n} 晚被殺又被毒`,
-  vote: (n) => `第 ${n} 天投票出局`,
-};
+/** 出局的人帶走了誰。after：天亮後，還是投票後。 */
+const outItems = (g, round, after) => g.outLog.filter((e) => e.round === round && e.after === after).map(({ id, target }) => {
+  const { name, onOut } = ROLE[g.players[id].role];
+  return h('li', { class: 'story-item' },
+    h('h3', { class: 'story-round' }, `第 ${round} 天${name}`, h('b', null, target === null ? onOut.none : `${num(target)} 號出局`)),
+    h('dl', { class: 'story-list' }, h('div', null, h('dt', null, `${num(id)} 號`), h('dd', null, target === null ? '沒有帶走人' : `帶走 ${num(target)} 號`))));
+});
 
 /** 照時間順序：第 1 晚、第 1 天、第 2 晚…… 晚上是黑的，白天是白的。 */
 function story(g) {
@@ -34,12 +29,14 @@ function story(g) {
     days.push(h('li', { class: 'story-item is-night' },
       h('h3', { class: 'story-round' }, `第 ${night.round} 晚`, h('b', null, nightResult(night))),
       h('dl', { class: 'story-list' }, nightStory(g, night).map(([who, did]) => h('div', null, h('dt', null, who), h('dd', null, did))))));
+    days.push(...outItems(g, night.round, 'DAWN'));
     for (const vote of g.dayLog.filter((d) => d.round === night.round)) {
       const { title, lines, end } = dayStory(vote);
       days.push(h('li', { class: 'story-item' },
         h('h3', { class: 'story-round' }, `第 ${vote.round} 天${title}`, h('b', null, end)),
         h('dl', { class: 'story-list is-votes' }, lines.map(([got, by]) => h('div', null, h('dt', null, got), h('dd', null, `${by}投的`))))));
     }
+    days.push(...outItems(g, night.round, 'VERDICT'));
   }
   return days;
 }
@@ -47,6 +44,7 @@ function story(g) {
 export function mount(root, ctx, state, { arrived = false } = {}) {
   const g = state.game;
   const { winner } = g.result;
+  const win = modeOf(g.mode).wins.find((w) => w.team === winner) || ENDED;
   const cap = createCaption('sr-only');
   setStage(winner === 'wolf' ? 'wolf' : null);
 
@@ -65,9 +63,9 @@ export function mount(root, ctx, state, { arrived = false } = {}) {
   root.append(
     h('div', { class: `result is-${winner}` },
       h('header', { class: 'win' },
-        h('div', { class: 'win-art' }, roleArt(winner === 'wolf' ? 'wolf' : 'eye')),
-        h('h1', { class: 'result-title' }, TITLE[winner]),
-        h('p', { class: 'result-sub' }, reason(g, winner)),
+        h('div', { class: 'win-art' }, roleArt(win.art)),
+        h('h1', { class: 'result-title' }, win.title),
+        h('p', { class: 'result-sub' }, win.reason(teamCounts(g.players))),
         cap.el),
       h('div', { class: 'result-in' },
         h('ol', { class: 'people', 'aria-label': '每個人的身分', style: { '--cols': String(people.length > 6 ? Math.ceil(people.length / 2) : people.length) } }, people),

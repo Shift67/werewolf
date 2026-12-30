@@ -1,31 +1,14 @@
 // 所有可以調的數值都在這裡。改完存檔、重新整理就會生效。
 
-// ---------- 人數和角色 ----------
+// ---------- 人數 ----------（狼人數和角色配置在 js/modes.js）
 export const MIN_PLAYERS = 4;
 export const MAX_PLAYERS = 10;
 // 名字最長：英文字母 20 個、中文字 12 個。調大的話，手機上 10 個人都用長名字會擠在一起。
 export const NAME_MAX = 20;
 export const NAME_MAX_WIDE = 12;
 
-// 每種人數的預設值：wolves 是狼人數，safeFirst 是「第一晚不殺人」。
-// 狼人調多：好人更難贏。safeFirst 開：人少時不會一開始就有人出局，但多等一晚。
-export const PRESETS = {
-  4: { wolves: 1, safeFirst: true },
-  5: { wolves: 1, safeFirst: true },
-  6: { wolves: 1, safeFirst: false },
-  7: { wolves: 2, safeFirst: false },
-  8: { wolves: 2, safeFirst: false },
-  9: { wolves: 2, safeFirst: false },
-  10: { wolves: 2, safeFirst: false },
-};
-
 // ---------- 晚上的時間 ----------
-// 每個角色睜眼的秒數，從「請睜眼」那句播完開始算。
-// 調高：想得比較久，但其他人閉眼等更久。調低：節奏快，但可能來不及選。不要低於 8 秒。
-export const NIGHT_SECONDS = {
-  normal: { wolf: 25, witch: 20, seer: 15 },
-  fast: { wolf: 15, witch: 12, seer: 10 },
-};
+// 每個角色睜眼幾秒寫在 js/roles/ 的角色檔案裡，從「請睜眼」那句播完開始算。
 
 // 剩幾秒時播「還有五秒」。改這個數字要連台詞一起改。
 export const WARN_SECONDS = 5;

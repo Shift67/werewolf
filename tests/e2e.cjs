@@ -23,7 +23,7 @@ const BASE = process.argv[3] || 'http://127.0.0.1:8765/';
 const stored = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('werewolf.state')));
 
 /** sec：把晚上秒數縮短；不給就是真的秒數。mute：從一開始就假裝裝置發不出聲音。 */
-async function open(browser, { size = 'pad', sec = null, game = null, settings = null, mute = false, route = null, settle = 300 } = {}) {
+async function open(browser, { size = 'ipad', sec = null, game = null, settings = null, mute = false, route = null, settle = 300 } = {}) {
   const [width, height] = SIZES[size];
   const c = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'block' });
   const p = await c.newPage();
@@ -33,9 +33,12 @@ async function open(browser, { size = 'pad', sec = null, game = null, settings =
   if (sec) {
     await p.route('**/js/config.js', async (r) => {
       const res = await r.fetch();
-      const body = (await res.text()).replace(/\{ wolf: \d+, witch: \d+, seer: \d+ \}/g, `{ wolf: ${sec}, witch: ${sec}, seer: ${sec} }`)
-        .replace('NIGHT_SETTLE_MS = 4000', `NIGHT_SETTLE_MS = ${settle}`).replace('BLACK_MS = 3000', 'BLACK_MS = 300');
+      const body = (await res.text()).replace('NIGHT_SETTLE_MS = 4000', `NIGHT_SETTLE_MS = ${settle}`).replace('BLACK_MS = 3000', 'BLACK_MS = 300');
       await r.fulfill({ response: res, body });
+    });
+    await p.route('**/js/roles/*.js', async (r) => {
+      const res = await r.fetch();
+      await r.fulfill({ response: res, body: (await res.text()).replace(/seconds: \{ normal: \d+, fast: \d+ \}/, `seconds: { normal: ${sec}, fast: ${sec} }`) });
     });
   }
   if (route) await route(p);
@@ -91,6 +94,8 @@ const broken = (file, find, to) => (p) => p.route(`**/${file}`, async (r) => {
 const at = (p, screen, ms = 40000) => p.waitForFunction((s) => JSON.parse(localStorage.getItem('werewolf.state')).screen === s, screen, { timeout: ms });
 /** 等到某個角色睜眼，而且眼皮完全打開（還在打開的時候，邊邊的號碼點不到）。 */
 const role = (p, r) => p.waitForFunction((x) => document.querySelector('.night-role')?.textContent === x && document.querySelector('.lid.is-open'), r, { timeout: 60000 }).then(() => sleep(1000));
+/** 存檔裡，今晚這種效果對誰用了。 */
+const did = (night, type) => night.acts.find((x) => x.type === type)?.target ?? null;
 const nightGame = (phase, x = {}, extra = {}) => save('WSTVVVVV', 'NIGHT', { ...extra, night: { phase, accepting: true, wolfTarget: null, saved: false, poison: null, checked: null, ...x } });
 
 /** 連點的測試很看時間，要一個一個跑；其他的一起跑。 */
@@ -178,7 +183,7 @@ const TESTS = {
         assert.equal(await p.locator('.night-seat, .lid, .caption').count(), 0);
         assert.equal(await p.title(), '狼人殺');
       };
-      const kept = async () => { const { night } = (await stored(p)).game; assert.deepEqual([night.phase, night.saved, night.checked], [phase, !!used.saved, used.checked ?? null]); };
+      const kept = async () => { const { night } = (await stored(p)).game; assert.deepEqual([night.phase, did(night, 'save') != null, did(night, 'check')], [phase, !!used.saved, used.checked ?? null]); };
       const stop = async () => {
         if (how === '重新整理') await p.reload();
         else if (how === '長按暫停') { const up = await p.finger([await p.mid('.night-pause')], 400); assert.ok(await p.locator('.screen-night').count(), '還沒按滿一秒就停了'); await sleep(800); await up(); } else { await p.evaluate(() => { window.__hide(true); }); await onlyGo(); await p.evaluate(() => window.__hide(false)); }
@@ -403,7 +408,7 @@ const TESTS = {
         await go(p); await role(p, '女巫');
         await p.press('.night-seat >> nth=3'); await sleep(550); const b = await p.mid('.night-btn.is-quiet');
         for (let i = 0; i < 3; i++) { await (await p.finger([b]))(); await sleep(130); }
-        const { night } = (await stored(p)).game; assert.deepEqual([night.saved, night.poison], [false, null]);
+        const { night } = (await stored(p)).game; assert.deepEqual([did(night, 'save'), did(night, 'poison')], [null, null]);
         assert.ok(await p.locator('.night-btn:has-text("救 6 號")').count());
       },
       async 說到一半被打斷也看得到牌() { // 公開身分時，主持人還沒說到身分就切出去

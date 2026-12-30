@@ -1,12 +1,9 @@
 // 規則、夜晚時間表、存檔檢查：node tests/game.test.js
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import * as G from '../js/game.js';
-import { createStore, sanitizeState } from '../js/state.js';
+import { OLD as G, NIGHT_SECONDS, buildNight, createNightRunner, createStore, planNight, sanitizeState } from './v14-api.js';
 import { sanitizeSettings, defaultSettings } from '../js/settings.js';
-import { buildNight, planNight, createNightRunner } from '../js/night.js';
 import { expandLines } from '../js/voice.js';
-import { NIGHT_SECONDS } from '../js/config.js';
 import { dawnLines } from '../js/ui/day.js';
 
 let n = 0;

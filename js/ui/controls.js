@@ -43,15 +43,16 @@ export function stepper({ label, value, min, max, onChange }) {
 }
 
 export function toggleRow({ title, desc, value, onChange }) {
+  const text = h('span', { class: 'toggle-desc' }, desc);
   const row = h('button', { type: 'button', class: 'toggle-row', role: 'switch', 'aria-checked': String(value) },
     h('span', { class: 'toggle-text' },
       h('span', { class: 'toggle-title' }, title),
-      h('span', { class: 'toggle-desc' }, desc)),
+      text),
     h('span', { class: 'switch', 'aria-hidden': 'true' }, h('span', { class: 'switch-knob' })));
   let cur = value;
   const paint = () => row.setAttribute('aria-checked', String(cur));
   row.addEventListener('click', () => { cur = !cur; paint(); onChange(cur); });
-  return { el: row, set(v) { cur = v; paint(); } };
+  return { el: row, set(v, { desc: d = null, disabled = false } = {}) { cur = v; row.disabled = disabled; if (d) text.textContent = d; paint(); } };
 }
 
 export function segmented({ label, options, value, onChange }) {

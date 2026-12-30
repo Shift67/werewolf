@@ -15,6 +15,7 @@ const cssFiles = ['css/fonts.css', 'css/style.css'];
 const jsFiles = [
   ...readdirSync(join(root, 'js')).filter((f) => f.endsWith('.js')).map((f) => `js/${f}`),
   ...readdirSync(join(root, 'js/ui')).filter((f) => f.endsWith('.js')).map((f) => `js/ui/${f}`),
+  ...readdirSync(join(root, 'js/roles')).map((f) => `js/roles/${f}`),
   'index.html',
 ];
 const problems = [];

@@ -56,7 +56,7 @@ def big5_common():
 def ui_chars():
     """畫面上會出現的字：程式裡的註解不算。"""
     out = set()
-    for pat in ["js/*.js", "js/ui/*.js", "data/*.json", "index.html"]:
+    for pat in ["js/*.js", "js/ui/*.js", "js/roles/*.js", "data/*.json", "index.html"]:
         for path in glob.glob(os.path.join(ROOT, pat)):
             with open(path, encoding="utf-8") as f:
                 text = f.read()

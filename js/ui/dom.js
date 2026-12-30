@@ -127,3 +127,6 @@ export async function confirm({ title, body, ok = '確定', cancel = '取消' })
   });
   return v === true;
 }
+
+/** 一位數的國字：3 → 三。 */
+export const countText = (n) => '零一二三四五六七八九'[n] ?? String(n);

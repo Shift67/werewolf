@@ -7,7 +7,7 @@ import { createLid } from './lid.js';
 import { ensureSound } from './soundcheck.js';
 import { sayLines, stopVoice } from '../voice.js';
 import { playSound } from '../audio.js';
-import { ROLE_LABEL, WOLF, checkWinner, num } from '../game.js';
+import { ROLE, gameWinner, isWolfSide, num, pendingOut } from '../game.js';
 import { LID_MS, TICK_SECONDS } from '../config.js';
 import { createTalkTimer } from './talktimer.js';
 
@@ -41,7 +41,7 @@ export const dawn = {
       type: 'button',
       class: 'btn btn-primary btn-block',
       onClick: () => ctx.actions.afterDawn(),
-    }, checkWinner(g.players) ? '看結果' : hasWords ? '留遺言' : '開始發言');
+    }, pendingOut(g) ? pendingOut(g).spec.button : gameWinner(g) ? '看結果' : hasWords ? '留遺言' : '開始發言');
     const actions = h('div', { class: 'actions is-hidden' }, btn);
     const lid = createLid({ light: true });
     lid.el.append(h('div', { class: 'lid-page frame' }, topbar(ctx, dayLabel(g)), cap.el, table.el, actions));
@@ -63,7 +63,7 @@ export const dawn = {
         const last = shown[shown.length - 1];
         const { role } = g.players[last];
         told.push(last);
-        paint({ lead: '出局', main: `${num(last)} 號`, name: ROLE_LABEL[role], wolf: role === WOLF });
+        paint({ lead: '出局', main: `${num(last)} 號`, name: ROLE[role].name, wolf: isWolfSide(role) });
       }
     }).then(() => {
       if (dead.length > 1) {

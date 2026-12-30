@@ -2,7 +2,7 @@
 
 import { h } from './dom.js';
 import { roleCard } from './roleart.js';
-import { ROLES, ROLE_LABEL, ROLE_DETAIL, WOLF, roleCounts } from '../game.js';
+import { ROLE, ROLES, roleCounts } from '../game.js';
 
 const GAP = 10; // 牌和牌的距離（px）
 const MIN_W = 60; // 一排放不下（每張比這個還窄）就排成兩排
@@ -13,13 +13,13 @@ export function createDeck() {
   const note = h('p', { class: 'deck-note', 'aria-live': 'polite' });
   const el = h('div', { class: 'deck-wrap' }, grid, note);
   const piles = Object.fromEntries(ROLES.map((r) => [r, []]));
-  let picked = WOLF;
+  let picked = ROLES[0];
 
   const cards = () => ROLES.flatMap((r) => piles[r]);
 
   function paint() {
     for (const r of ROLES) for (const b of piles[r]) b.setAttribute('aria-pressed', String(r === picked));
-    note.replaceChildren(h('b', null, ROLE_LABEL[picked]), ROLE_DETAIL[picked]);
+    note.replaceChildren(h('b', null, ROLE[picked].name), ROLE[picked].detail);
   }
 
   function layout() {
@@ -37,8 +37,9 @@ export function createDeck() {
   }
 
   /** 人數或狼人數變了：只加減有變的牌，其他的不動。 */
-  function set(count, wolves) {
-    const want = roleCounts(count, wolves);
+  function set(count, wolves, extras, mode) {
+    const want = roleCounts(count, wolves, extras, mode);
+    if (!want[picked]) picked = ROLES[0]; // 看到一半的角色被關掉了
     let fresh = 0;
     for (const r of ROLES) {
       while (piles[r].length > want[r]) piles[r].pop().remove();

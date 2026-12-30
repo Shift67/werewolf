@@ -20,7 +20,7 @@ if (JSON.stringify(parsed) !== JSON.stringify(CHANGELOG)) fail('CHANGELOG.md 和
 const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 if (!sw.includes(`'werewolf-v${VERSION}'`)) fail('sw.js 的快取版本沒有更新');
-for (const [dir, ext] of [['js', '.js'], ['js/ui', '.js'], ['css', '.css'], ['fonts', '.woff2'], ['icons', '.png']]) {
+for (const [dir, ext] of [['js', '.js'], ['js/ui', '.js'], ['js/roles', '.js'], ['css', '.css'], ['fonts', '.woff2'], ['icons', '.png']]) {
   for (const f of readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((x) => x.endsWith(ext))) {
     if (!sw.includes(`'./${dir}/${f}'`)) fail(`sw.js 沒有快取 ${dir}/${f}`);
     if (ext === '.js' && f !== 'main.js' && !html.includes(`<link rel="modulepreload" href="${dir}/${f}">`)) fail(`index.html 沒有預載 ${dir}/${f}`);

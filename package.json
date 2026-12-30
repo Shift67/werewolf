@@ -5,7 +5,8 @@
   "description": "狼人殺（語音主持版）",
   "scripts": {
     "start": "python3 -m http.server 8765",
-    "test": "node tests/game.test.js && node tests/sim.test.js",
-    "check": "node scripts/check-text.js && node scripts/check-style.js && node scripts/check-version.js"
+    "test": "node tests/game.test.js && node tests/roles.test.js && node tests/sim.test.js",
+    "sync": "node scripts/sync.js",
+    "check": "node scripts/sync.js --check && node scripts/check-text.js && node scripts/check-style.js && node scripts/check-version.js"
   }
 }

@@ -1,7 +1,9 @@
 // 白天右上角的「選單」：暫停、忘記身分、玩法說明、主持人靜音、結束這局、回設定。後兩者要二次確認。最下方是署名和版本號。
 // 晚上沒有這個選單，只有角落的「長按暫停」。
 
-import { h, confirm, closeDialogs } from './dom.js';
+import { countText, h, confirm, closeDialogs } from './dom.js';
+import { rolesIn } from '../game.js';
+import { modeOf } from '../modes.js';
 import { credit } from './credit.js';
 import { openPeek } from './peek.js';
 import { openHowto } from './howto.js';
@@ -39,6 +41,7 @@ export function openMenu(ctx) {
   if (closeCurrent) return;
   const { actions } = ctx;
   const { screen, game } = ctx.store.get();
+  const roles = rolesIn(game.players);
   // 還有人沒看過身分時不能用，不然後面的人會被先看到
   const canPeek = screen !== 'DEALING' || game.dealing.index >= game.players.length;
 
@@ -59,7 +62,7 @@ export function openMenu(ctx) {
   const panel = h('div', { class: 'menu-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': '選單' },
     item('暫停', '畫面全部遮起來', () => { close(); showPause(); }),
     canPeek ? item('忘記身分', '選自己的名字，再看一次', () => { close(); openPeek(ctx); }) : null,
-    item('玩法說明', '怎麼玩、四種身分', () => { close(); openHowto(); }),
+    item('玩法說明', `怎麼玩、${countText(roles.length)}種身分`, () => { close(); openHowto(roles, modeOf(game.mode)); }),
     item(ctx.isMuted() ? '打開主持人的聲音' : '主持人靜音', '只有白天有效，晚上和天亮一定會出聲', () => {
       ctx.setMuted(!ctx.isMuted());
       close();

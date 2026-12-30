@@ -7,7 +7,7 @@
 // - 角度：0° 是螢幕上方，順時針增加；180° 是螢幕下方。
 
 import { h } from './dom.js';
-import { ROLE_LABEL, WOLF, normAngle, num } from '../game.js';
+import { ROLE, isWolfSide, normAngle, num } from '../game.js';
 
 const TAP_SLOP = 6;
 const R_MIN = 40; // 桌子的半徑至少多少（px）
@@ -95,14 +95,14 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
     const tag = li.querySelector('.seat-tag');
     // 出局的人蓋「出局」章；這局有公開身分的話，章上直接寫他的身分
     const role = data.roles[id];
-    const text = !isOut ? '' : role ? ROLE_LABEL[role] : '出局';
+    const text = !isOut ? '' : role ? ROLE[role].name : '出局';
     const stamp = tag.querySelector('.seat-stamp');
     if ((stamp?.textContent || '') === text) return;
     stamp?.remove();
     tag.querySelector('.seat-out-note')?.remove();
     if (!text) return;
     tag.append(
-      h('span', { class: `stamp stamp-mini seat-stamp${role === WOLF ? ' is-wolf' : ''}`, 'aria-hidden': 'true' }, text),
+      h('span', { class: `stamp stamp-mini seat-stamp${isWolfSide(role) ? ' is-wolf' : ''}`, 'aria-hidden': 'true' }, text),
       h('span', { class: 'sr-only seat-out-note' }, `（已出局${role ? `，${text}` : ''}）`),
     );
   }

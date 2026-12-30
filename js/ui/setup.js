@@ -10,12 +10,14 @@ import { createDeck } from './deck.js';
 import { createNames } from './names.js';
 import { openHowto } from './howto.js';
 import { stepper, toggleRow, segmented, fold } from './controls.js';
-import { TALK_OPTIONS, LID_MS } from '../config.js';
+import { LID_MS } from '../config.js';
+import { MODES, modeOf } from '../modes.js';
+import { RULES } from '../rules.js';
 import { sayLines, stopVoice, setForced } from '../voice.js';
 import { keepAwake } from '../device.js';
 import { playSound } from '../audio.js';
 import {
-  MIN_PLAYERS, MAX_PLAYERS, cleanName, fillEmptyName, preset, maxWolves,
+  ROLE, ROLES, cleanName, roleCounts, usableExtras, fillEmptyName, preset, maxWolves,
   validateRoles, validateNames, evenAngles, normAngle, renumberNames, ringOrder,
 } from '../game.js';
 
@@ -25,13 +27,16 @@ export function mount(root, ctx) {
   const s = ctx.getSettings();
   const save = () => ctx.saveSettings(s);
   const visible = () => s.names.slice(0, s.count);
+  const mode = modeOf(s.mode);
+  const extras = () => usableExtras(mode, s.count, s.extras);
+  const roles = () => { const c = roleCounts(s.count, s.wolves, extras(), mode); return ROLES.filter((r) => c[r]); };
   setStage('home');
 
   // ---------- 人數、狼人、牌 ----------
   const deck = createDeck();
   const countStep = stepper({
-    label: '人數', value: s.count, min: MIN_PLAYERS, max: MAX_PLAYERS,
-    onChange: (n) => { playSound('count', n - MIN_PLAYERS); setCount(n); },
+    label: '人數', value: s.count, min: mode.min, max: mode.max,
+    onChange: (n) => { playSound('count', n - mode.min); setCount(n); },
   });
   const wolfStep = stepper({
     label: '狼人數', value: s.wolves, min: 1, max: maxWolves(s.count),
@@ -46,11 +51,10 @@ export function mount(root, ctx) {
       const clean = cleanName(name);
       if (!clean || all.slice(0, i).map(cleanName).includes(clean)) s.names[i] = fillEmptyName(visible(), i);
     });
-    // 改人數時，狼人數和第一晚不殺人回到這個人數的預設值
-    const p = preset(n);
-    s.wolves = p.wolves;
-    s.rules.safeFirst = p.safeFirst;
-    safeRow.set(p.safeFirst);
+    // 改人數時，狼人數和跟著人數變的規則（第一晚不殺人）回到這個人數的預設值
+    const { wolves, ...byCount } = preset(n, mode);
+    s.wolves = wolves;
+    Object.assign(s.rules, byCount);
     save();
     names.render();
     refresh();
@@ -109,35 +113,35 @@ export function mount(root, ctx) {
     h('div', { class: 'seat-setup' }, seatMap.el));
 
   // ---------- 規則 ----------
-  const safeRow = toggleRow({
-    title: '第一晚不殺人',
-    desc: '第一晚狼人只認同伴，女巫不用藥，預言家照樣查。人少時建議開。',
-    value: s.rules.safeFirst,
-    onChange: (v) => { s.rules.safeFirst = v; save(); refresh(); },
-  });
-  const revealRow = toggleRow({
-    title: '出局時公開身分',
-    desc: '開：有人出局時，主持人會說出他的身分。',
-    value: s.rules.reveal,
-    onChange: (v) => { s.rules.reveal = v; save(); refresh(); },
-  });
+  // 全部照 js/rules.js、js/modes.js 和角色檔案自動排出來，加規則或角色不用改這裡。
   const block = (title, desc, control) => h('div', { class: 'rule-block' },
     h('div', { class: 'toggle-text' }, h('span', { class: 'toggle-title' }, title), h('span', { class: 'toggle-desc' }, desc)), control);
-  const rules = fold('規則',
-    revealRow.el,
-    safeRow.el,
-    block('晚上速度', '每個角色睜眼多久。時間固定，做完了也會等到時間到。', segmented({
-      label: '晚上速度',
-      options: [{ label: '標準', value: 'normal' }, { label: '快', value: 'fast' }],
-      value: s.rules.speed,
-      onChange: (v) => { s.rules.speed = v; save(); refresh(); },
-    })),
-    block('發言時間', '時間到會提醒，不會自動換人。', segmented({
-      label: '發言時間',
-      options: TALK_OPTIONS.map((v) => ({ label: v ? `${v} 秒` : '不限時', value: v })),
-      value: s.rules.talk,
-      onChange: (v) => { s.rules.talk = v; save(); refresh(); },
-    })));
+  const say = (desc) => (typeof desc === 'function' ? desc(roles()) : desc);
+  const shownRules = RULES.filter((r) => mode.rules.includes(r.id));
+  const repaint = []; // 其他東西變了要跟著更新的開關
+  const ruleRow = (r) => {
+    const onChange = (v) => { s.rules[r.id] = v; save(); refresh(); };
+    if (r.type === 'choice') return block(r.title, say(r.desc), segmented({ label: r.title, options: r.options, value: s.rules[r.id], onChange }));
+    const row = toggleRow({ title: r.title, desc: say(r.desc), value: s.rules[r.id], onChange });
+    repaint.push(() => row.set(s.rules[r.id], { desc: say(r.desc) }));
+    return row.el;
+  };
+  const extraRow = (id) => {
+    const { name, toggle } = ROLE[id];
+    const row = toggleRow({
+      title: name, desc: toggle.desc, value: false,
+      onChange: (v) => { s.extras = mode.roles.optional.filter((x) => (x === id ? v : s.extras.includes(x))); save(); refresh(); },
+    });
+    repaint.push(() => row.set(extras().includes(id), { disabled: s.count < toggle.min }));
+    return row.el;
+  };
+  const modeRow = () => block('模式', '換模式會重設人數和規則。', segmented({
+    label: '模式',
+    options: MODES.map((m) => ({ label: m.name, value: m.id })),
+    value: mode.id,
+    onChange: (id) => ctx.setMode(id),
+  }));
+  const rules = fold('規則', MODES.length > 1 ? modeRow() : null, mode.roles.optional.map(extraRow), shownRules.map(ruleRow));
 
   // ---------- 開始 ----------
   const reason = h('p', { class: 'start-reason', 'aria-live': 'polite' });
@@ -168,16 +172,17 @@ export function mount(root, ctx) {
   }
 
   function check() {
-    const v = validateRoles(s.count, s.wolves);
+    const v = validateRoles(s.count, s.wolves, extras(), mode);
     return v.ok ? validateNames(visible().map((n, i) => cleanName(n) || fillEmptyName(visible(), i))) : v;
   }
 
   function refresh() {
     wolfStep.set(s.wolves, 1, maxWolves(s.count));
-    deck.set(s.count, s.wolves);
+    deck.set(s.count, s.wolves, extras(), mode);
+    repaint.forEach((fn) => fn());
     names.markDuplicates();
     seatMap.set({ names: visible().map((n, i) => cleanName(n) || fillEmptyName(visible(), i)), angles: s.angles });
-    rules.setCount(`${s.rules.reveal ? '公開身分' : '不公開身分'} · 發言${s.rules.talk ? ` ${s.rules.talk} 秒` : '不限時'}`);
+    rules.setCount([...extras().map((r) => ROLE[r].name), ...shownRules.filter((r) => r.summary).map((r) => r.summary(s.rules[r.id]))].join(' · '));
     const ok = check();
     startBtn.disabled = !ok.ok;
     // 狼人只比好人少一個：可以開始，但第一個好人出局就結束了，先說一聲
@@ -196,7 +201,7 @@ export function mount(root, ctx) {
             h('div', { class: 'home-eye is-wolf' }, roleArt('eye'))),
           h('div', { class: 'counts' }, count('玩家', countStep.el), count('狼人', wolfStep.el, 'count-wolf')),
           deck.el,
-          h('button', { type: 'button', class: 'btn btn-ghost', onClick: openHowto }, '第一次玩？看玩法'))),
+          h('button', { type: 'button', class: 'btn btn-ghost', onClick: () => openHowto(roles(), mode) }, '第一次玩？看玩法'))),
       h('section', { class: 'home-day', 'aria-label': '名字和規則' },
         h('div', { class: 'home-in' },
           h('h2', { class: 'home-h' }, '名字'),
