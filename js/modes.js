@@ -21,7 +21,7 @@ export const MODES = [
       10: { wolves: 2, safeFirst: false },
     },
     // pack：數量可以調的狼人；fixed：每局各一個；optional：設定頁可以各自開關；fill：剩下的人
-    roles: { pack: 'wolf', fixed: ['seer', 'witch'], optional: [], fill: 'villager' },
+    roles: { pack: 'wolf', fixed: ['seer', 'witch'], optional: ['guard', 'hunter'], fill: 'villager' },
     rules: ['reveal', 'safeFirst', 'speed', 'talk'],
     // 照順序檢查，第一個成立的就是結果。c 是還活著的人數：{ wolf, good }
     wins: [

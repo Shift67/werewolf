@@ -2,7 +2,7 @@
 
 // 可以換一組名字試排版：NAMES='甲|乙|……' node tests/shots.cjs
 const NAMES = process.env.NAMES?.split('|') || ['小明', '阿華', '小美', '大雄', '阿凱', '小芳', '志明', '春嬌', '名字超級無敵長的那個人', '佩佩'];
-const ROLE = { W: 'wolf', S: 'seer', T: 'witch', V: 'villager' };
+const ROLE = { W: 'wolf', S: 'seer', T: 'witch', G: 'guard', H: 'hunter', V: 'villager' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const even = (n) => Array.from({ length: n }, (_, i) => (180 + (i * 360) / n) % 360);
 
@@ -50,8 +50,15 @@ const wake = async (p, role) => {
 };
 const seat = (p, n) => p.locator('.night-seat').nth(n - 1).dispatchEvent('pointerdown', { button: 0 });
 const talked = (s) => (p) => p.waitForSelector(`.screen-${s} .actions:not(.is-hidden)`, { timeout: 40000 }).then(() => sleep(400));
-const dealing = (index) => save(R, 'DEALING', { dealing: { index, seen: [...R].map((_, i) => i < index) } });
-const look = (i) => [dealing(i), async (p) => {
+const X = 'WSTWGHVVVV'; // 有守衛和獵人的一局
+/** 舊格式的存檔換成現在的格式，才放得下守衛和獵人。 */
+const now = (s, phase = null, outAct = null) => {
+  const { potions: _p, night: _n, ...g } = s.game;
+  const players = g.players.map((p) => (p.out?.by === 'wolf' ? { ...p, out: { ...p.out, by: 'kill' } } : p));
+  return { ...s, game: { ...g, players, used: [], extras: ['guard', 'hunter'], outLog: g.outLog || (outAct?.done ? [{ round: 1, after: outAct.from, id: outAct.id, target: outAct.target }] : []), outAct, night: { phase, accepting: true, acts: [] } } };
+};
+const dealing = (index, roles = R) => save(roles, 'DEALING', { dealing: { index, seen: [...roles].map((_, i) => i < index) } });
+const look = (i, roles) => [dealing(i, roles), async (p) => {
   await go(p); await sleep(600);
   await p.click('.btn-light');
   const b = await p.locator('.note').boundingBox();
@@ -117,6 +124,20 @@ const SCENES = {
   'win-wolf': over('wolf', [1, [2, 'poison'], [8, 'vote'], [4, 'wolf', 2], [6, 'vote', 2]]),
   'win-good': over('good', [[0, 'both'], [5, 'vote'], [8, 'wolf', 2]]),
   ended: over('ended', [[0, 'both']], 1),
+  // 守衛和獵人
+  extras: [null, open, { count: 10, extras: ['guard', 'hunter'] }],
+  'extras-off': [null, open, { count: 5, wolves: 1, extras: ['guard', 'hunter'] }],
+  'howto-extras': [null, async (p) => { await p.click('.btn-ghost'); await sleep(400); }, { count: 8, extras: ['guard', 'hunter'] }],
+  'note-guard': look(4, X),
+  'note-hunter': look(5, X),
+  guard: [now(save(X, 'NIGHT', { round: 2, log: [{ round: 1, acts: [{ role: 'guard', type: 'guard', target: 8 }] }] }), 'guard'), (p) => wake(p, '守衛')],
+  'guard-pick': [now(save(X, 'NIGHT'), 'guard'), async (p) => { await wake(p, '守衛'); await seat(p, 9); await sleep(100); }],
+  'guard-safe': [now(save(X, 'NIGHT', { rules: { safeFirst: true } }), 'guard'), (p) => wake(p, '守衛')],
+  hunter: [now(save(X, 'OUTACT', { dead: [5] }), null, { id: 5, from: 'DAWN', done: false, target: null }), async (p) => { await go(p); await sleep(5000); }],
+  'hunter-pick': [now(save(X, 'OUTACT', { dead: [5, 3] }), null, { id: 5, from: 'DAWN', done: false, target: null }), async (p) => { await go(p); await sleep(700); await p.click('.vote-btn >> nth=6'); await sleep(200); }],
+  'hunter-shot': [now(save(X, 'OUTACT', { rules: { reveal: true }, dead: [[5, 'vote'], [8, 'shot']] }), null, { id: 5, from: 'VERDICT', done: true, target: 8 }), async (p) => { await go(p); await talked('outact')(p); }],
+  'hunter-none': [now(save(X, 'OUTACT', { dead: [5] }), null, { id: 5, from: 'DAWN', done: true, target: null }), async (p) => { await go(p); await talked('outact')(p); }],
+  'win-extras': [now(save(X, 'RESULT', { round: 2, dead: [[5, 'kill'], [0, 'shot'], [9, 'vote', 2]], result: { winner: 'good' }, outLog: [{ round: 1, after: 'DAWN', id: 5, target: 0 }], log: [{ round: 1, acts: [{ role: 'guard', type: 'guard', target: 4 }, { role: 'wolf', type: 'kill', target: 5 }] }, { round: 2, acts: [{ role: 'guard', type: 'guard', target: 1 }, { role: 'wolf', type: 'kill', target: 1 }] }], dayLog: DAYLOG.slice(0, 1) })), () => sleep(1100)],
   menu: [save(R, 'SPEAK'), pickMenu()],
   confirm: [save(R, 'SPEAK'), pickMenu('結束這局')],
   pause: [save(R, 'SPEAK'), pickMenu('暫停')],
@@ -124,4 +145,4 @@ const SCENES = {
   'peek-name': [save(R, 'SPEAK'), async (p) => { await pickMenu('忘記身分')(p); await p.click('.peek .vote-btn >> nth=8'); await sleep(300); }],
 };
 
-module.exports = { NAMES, SIZES, SCENES, save, night, sleep, go, wake, seat };
+module.exports = { NAMES, SIZES, SCENES, save, now, night, sleep, go, wake, seat };

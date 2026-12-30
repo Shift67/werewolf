@@ -1,5 +1,7 @@
 // 端對端測試（真的瀏覽器）。先開伺服器：python3 -m http.server 8765
 // 用法：node tests/e2e.cjs <名稱|all> [網址]
+//   secret2 同上，有守衛的局
+//   hunter  獵人開槍：限時 20 秒、重新整理、開選單
 //   secret  保密：馬上做完、沒操作、已出局，語音順序一樣、時間相差不超過 0.2 秒（用真的秒數，要單獨跑）
 //   note    四種身分的紙條：打開前一模一樣，打開後位置一樣、沒有紅色
 //   resume  每個晚上階段重新整理、切到背景、長按暫停，都只剩「繼續」
@@ -16,9 +18,11 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const http = require('node:http');
 const fs = require('node:fs');
-const { SIZES, save, sleep, go } = require('./scenes.cjs');
+const { SIZES, save, now, sleep, go } = require('./scenes.cjs');
 
 const MODE = process.argv[2] || 'all';
+/** 主持人一共幾句：照語音檔算，加角色不用改這裡。 */
+const VOICES = require('node:fs').readdirSync(path.join(__dirname, '../audio')).filter((f) => f.endsWith('.mp3')).length;
 const BASE = process.argv[3] || 'http://127.0.0.1:8765/';
 const stored = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('werewolf.state')));
 
@@ -108,39 +112,73 @@ async function runParts(parts) {
   return names.join('、');
 }
 
-const TESTS = {
-  async secret(browser) {
+/** 保密：馬上做完、沒操作、已出局、一直亂點，語音和時間都要一樣。guard：有守衛的局。 */
+async function secret(browser, guard) {
     const run = async (kind) => {
-      const p = await open(browser, { game: nightGame('intro', {}, { dead: kind === '已經出局' ? [1, 2] : [] }) });
+      const game = guard ? now(save('WSTGVVVV', 'NIGHT', { dead: kind === '已經出局' ? [1, 2, 3] : [] }), 'intro') : nightGame('intro', {}, { dead: kind === '已經出局' ? [1, 2] : [] });
+      const p = await open(browser, { game });
       await go(p);
       if (kind === '馬上做完') {
+        if (guard) { await role(p, '守衛'); await p.press('.night-seat >> nth=4'); }
         await role(p, '狼人'); await p.press('.night-seat >> nth=3');
         await role(p, '女巫'); await p.press('.night-btn');
         await role(p, '預言家'); await p.press('.night-seat >> nth=0'); await sleep(650); await p.press('.night-btn');
       } else if (kind === '一直亂點') {
-        const end = Date.now() + 70000;
+        const end = Date.now() + 90000;
         while (Date.now() < end && (await stored(p)).screen === 'NIGHT') { await p.finger([[100 + Math.random() * 620, 200 + Math.random() * 700]]).then((up) => up()); await sleep(150); }
       }
-      await at(p, 'DAWN', 100000);
+      await at(p, 'DAWN', 110000);
       const say = (await p.evaluate(() => window.__say)).filter((x) => !/天亮/.test(x[1]));
       assert.deepEqual(p.errors, []); assert.equal(await p.title(), '狼人殺'); assert.equal(p.url(), BASE);
       const sfx = await p.evaluate(() => window.__sfx);
       return { kind, sfx, lines: say.map((x) => x[1]), at: say.map((x) => x[0] - say[0][0]) };
     };
     const [a, ...rest] = await Promise.all(['馬上做完', '沒有操作', '已經出局', '一直亂點'].map(run));
-    assert.equal(a.lines.length, 10); assert.equal(a.sfx, 0, '晚上點螢幕出聲了');
+    assert.equal(a.lines.length, guard ? 13 : 10); assert.equal(a.sfx, 0, '晚上點螢幕出聲了');
     return rest.map((x) => {
       assert.deepEqual(x.lines, a.lines); assert.equal(x.sfx, 0, '晚上點螢幕出聲了');
       const diff = Math.max(...x.at.map((t, i) => Math.abs(t - a.at[i])));
       assert.ok(diff <= 200, `${x.kind} 差了 ${diff} 毫秒`);
       return `${x.kind} 最多差 ${diff} 毫秒`;
     }).join('、');
+}
+
+const TESTS = {
+  secret: (browser) => secret(browser, false),
+  secret2: (browser) => secret(browser, true),
+
+  async hunter(browser) {
+    const start = (x = {}) => now(save('WSTHVVVV', 'OUTACT', { dead: [3], ...x }), null, { id: 3, from: 'DAWN', done: false, target: null });
+    const acting = async (p) => (await stored(p)).game.outAct;
+    const bar = (p) => p.evaluate(() => document.querySelector('.out-time i')?.style.transform || '');
+    return runParts({
+      '時間到就不開': async () => {
+        const p = await open(browser, { game: start() }); await go(p);
+        await p.waitForFunction(() => /scaleX/.test(document.querySelector('.out-time i')?.style.transform || ''), null, { timeout: 9000 }); const t = Date.now();
+        await p.press('.vote-btn >> nth=2'); await p.waitForSelector('.seatmap', { timeout: 24000 });
+        const sec = (Date.now() - t) / 1000; assert.ok(sec > 19 && sec < 21, `倒數 ${sec} 秒`);
+        assert.equal((await acting(p)).target, null); await p.waitForSelector('button:text-is("留遺言"), button:text-is("開始發言")', { timeout: 6000 });
+        const say = (await p.evaluate(() => window.__say)).map((x) => x[1]); assert.deepEqual(say, ['獵人可以開槍，帶走一個人。', '獵人沒有開槍。']); assert.deepEqual(p.errors, []);
+      },
+      '重新整理還能開槍': async () => {
+        const p = await open(browser, { game: start() }); await go(p); await sleep(3500); await p.reload(); await go(p); await sleep(700);
+        assert.equal(await p.locator('.vote-btn').count(), 7); await p.press('.vote-btn >> nth=0'); await p.press('button:text-is("帶走 1 號")');
+        await p.waitForSelector('button:text-is("看結果")', { timeout: 9000 }); assert.equal((await acting(p)).target, 0);
+        await p.reload(); await go(p); await p.waitForSelector('button:text-is("看結果")', { timeout: 9000 }); await sleep(500); await p.press('button:text-is("看結果")');
+        await p.waitForSelector('.result-title'); assert.equal(await p.textContent('.result-title'), '好人獲勝'); assert.deepEqual(p.errors, []);
+      },
+      '開選單時倒數會停': async () => {
+        const p = await open(browser, { game: start() }); await go(p); await p.waitForFunction(() => /scaleX\(0/.test(document.querySelector('.out-time i')?.style.transform || ''), null, { timeout: 9000 });
+        await p.press('button:has-text("選單")'); await sleep(400); const a = await bar(p); await sleep(1500); assert.equal(await bar(p), a, '開著選單，時間還在走'); assert.deepEqual(p.errors, []);
+      },
+    });
   },
+
 
   async note(browser) {
     const look = async (i, size) => {
       const names = Array(6).fill('小明').map((x, k) => (k === 0 ? x : x + k));
-      const roles = ['WSTVVV', 'SWTVVV', 'TSWVVV', 'VSTWVV'][i]; // 都看 1 號，只有身分不同
+      const roles = ['WSTVVV', 'SWTVVV', 'TSWVVV', 'VSTWVV', 'GSTWVV', 'HSTWVV'][i]; // 都看 1 號，只有身分不同
       const p = await open(browser, { size, game: save(roles, 'DEALING', { names, dealing: { index: 0, seen: Array(6).fill(false) } }) });
       await go(p); await sleep(700); await p.press('.btn-light'); await sleep(500);
       const shut = await p.locator('.note').screenshot();
@@ -160,8 +198,8 @@ const TESTS = {
       return { shut, boxes, sub, ...dots };
     };
     const far = [];
-    for (const size of ['pad', 'phone']) {
-      const all = await Promise.all([0, 1, 2, 3].map((i) => look(i, size)));
+    for (const size of ['ipad', 'ipadland']) {
+      const all = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => look(i, size)));
       all.forEach((x, i) => {
         assert.ok(x.shut.equals(all[0].shut), `${size} 第 ${i + 1} 種身分的紙條，打開前就不一樣`);
         assert.deepEqual(x.boxes, all[0].boxes); assert.equal(x.sub, all[0].sub); assert.equal(x.red, 0, '紙條上有紅色');
@@ -261,7 +299,7 @@ const TESTS = {
         let cut = true;
         const p = await open(browser, { sec: 6, game: done, route: (x) => x.route('**/audio/{wolf,witch}*.mp3', (r) => (cut ? r.abort() : r.continue())) });
         await go(p); await sleep(900); await p.press('text=開始天黑');
-        assert.ok(/還沒載完/.test(await dialog(p))); assert.ok(/ \d+ \/ 76 /.test(await p.textContent('.dialog')), await p.textContent('.dialog'));
+        assert.ok(/還沒載完/.test(await dialog(p))); assert.ok((await p.textContent('.dialog')).includes(` / ${VOICES} 句`), await p.textContent('.dialog'));
         cut = false; await p.waitForSelector('.screen-night', { timeout: 20000 });
         await p.waitForFunction(() => window.__voice > 1, null, { timeout: 8000 }); assert.deepEqual(p.errors, []);
       },
@@ -483,7 +521,7 @@ const TESTS = {
     await p.evaluate(async () => { await caches.open('who-is-undercover-v13'); await caches.open('werewolf-v0.9'); });
     await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 });
     const r = await p.evaluate(async () => { const keys = await caches.keys(); const mine = keys.find((k) => k.startsWith('werewolf-v1')); const q = (await (await caches.open(mine)).keys()).map((x) => x.url); return { keys, voice: q.filter((x) => x.endsWith('.mp3')).length, font: q.filter((x) => x.endsWith('.woff2')).length }; });
-    assert.ok(r.keys.includes('who-is-undercover-v13'), '不能刪別的遊戲的快取'); assert.equal(r.voice, 76); assert.equal(r.font, 4);
+    assert.ok(r.keys.includes('who-is-undercover-v13'), '不能刪別的遊戲的快取'); assert.equal(r.voice, VOICES); assert.equal(r.font, 4);
     await c.setOffline(true); await p.reload();
     p.on('console', (m) => errors.push(m.text()));
     await p.click('.test-voice .btn'); await p.waitForFunction(() => document.querySelector('.caption-test').textContent.includes('我是主持人'), null, { timeout: 15000 });

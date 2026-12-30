@@ -2,13 +2,55 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import * as G from '../js/game.js';
-import { sanitizeState } from '../js/state.js';
+import { createStore, sanitizeState } from '../js/state.js';
+import { planNight } from '../js/night.js';
 import { resolveNight, OUT_TEXT } from '../js/effects.js';
 import { MODES } from '../js/modes.js';
+import { defaultSettings, sanitizeSettings } from '../js/settings.js';
+import { dawnLines } from '../js/ui/day.js';
 
 let n = 0;
 const t = (name, fn) => { fn(); n += 1; console.log(`  通過  ${name}`); };
+const CODE = { W: 'wolf', S: 'seer', T: 'witch', G: 'guard', H: 'hunter', V: 'villager' };
 const { ROLE } = G;
+
+/** 指定身分開一局，走到第一晚。 */
+function night(roles, rules = {}) {
+  const want = [...roles].map((c) => CODE[c]);
+  const s = createStore({ persist: false });
+  s.actions.startGame({ names: want.map((_, i) => `p${i}`), wolves: want.filter((r) => r === 'wolf').length, extras: ['guard', 'hunter'].filter((r) => want.includes(r)), rules });
+  s.get().game.players.forEach((p, i) => { p.role = want[i]; });
+  want.forEach(() => { s.actions.markSeen(); s.actions.passToNext(); });
+  s.actions.startNight();
+  return s;
+}
+/** 跑一晚：[[角色, 效果, 對誰], ...] */
+function run(s, acts = []) {
+  for (const phase of G.nightPhases(s.get().game)) {
+    s.actions.nightPhase(phase);
+    for (const [role, type, target] of acts) if (role === phase) s.actions.nightAct(type, target);
+    s.actions.nightLock();
+  }
+  s.actions.finishNight();
+  return s.get().game;
+}
+const kill = (id) => ['wolf', 'kill', id];
+const guard = (id) => ['guard', 'guard', id];
+const save = (id) => ['witch', 'save', id];
+const poison = (id) => ['witch', 'poison', id];
+/** 從天亮走到下一晚，中間全部棄票。 */
+function nextNight(s) {
+  s.actions.afterDawn();
+  toVote(s); vote(s, () => null); s.actions.afterVerdict();
+  assert.equal(s.get().screen, 'NIGHT');
+}
+function toVote(s) {
+  if (s.get().screen === 'OUTACT') { if (!s.get().game.outAct.done) s.actions.outAct(null); s.actions.afterOutAct(); }
+  while (s.get().screen === 'WORDS') s.actions.wordsNext();
+  while (s.get().game.speak.pos < s.get().game.speak.order.length - 1) s.actions.nextSpeaker();
+  s.actions.startVoting();
+}
+const vote = (s, who) => { while (s.get().screen === 'VOTING') s.actions.castVote(who()); };
 
 t('每個角色檔案都寫完整：說明 11 個字、有圖、有台詞', () => {
   assert.equal(readdirSync(new URL('../js/roles/', import.meta.url)).length, G.ROLES.length + 1);
@@ -30,6 +72,98 @@ t('結算：殺、救、守、毒的每一種組合', () => {
   for (const k of ['kill', 'poison', 'both', 'vote', 'shot']) assert.ok(OUT_TEXT[k](1));
 });
 
+t('守衛和獵人預設關，6 人以上才能開，開一個少一個平民', () => {
+  assert.deepEqual(defaultSettings().extras, []);
+  const m = MODES[0];
+  assert.deepEqual(G.usableExtras(m, 5, ['guard', 'hunter']), []); assert.deepEqual(G.usableExtras(m, 6, ['hunter', 'guard']), ['guard', 'hunter']);
+  for (let c = 6; c <= 10; c++) {
+    for (let w = 1; w <= G.maxWolves(c); w++) {
+      const base = G.roleCounts(c, w).villager;
+      for (const ex of [['guard'], ['hunter'], ['guard', 'hunter']]) {
+        const k = G.roleCounts(c, w, ex);
+        assert.equal(k.villager, base - ex.length); assert.equal(Object.values(k).reduce((x, y) => x + y), c); assert.ok(G.validateRoles(c, w, ex).ok);
+        assert.deepEqual(G.assignRoles(Array(c).fill('x'), w, undefined, ex).map((p) => p.role).sort(), G.ROLES.flatMap((r) => Array(k[r]).fill(r)).sort());
+      }
+    }
+  }
+  assert.deepEqual(sanitizeSettings({ extras: ['guard', 'x', 5] }).extras, ['guard']); assert.deepEqual(sanitizeSettings({ extras: 'x' }).extras, []);
+});
+t('守衛：守到就沒事；守和救同一個人會出局；擋不住毒', () => {
+  assert.deepEqual(run(night('WSTGVVV'), [guard(4), kill(4)]).dawn.dead, []);
+  assert.deepEqual(run(night('WSTGVVV'), [guard(5), kill(4)]).dawn.dead, [4]);
+  assert.deepEqual(run(night('WSTGVVV'), [guard(4), kill(4), save(4)]).dawn.dead, [4]);
+  assert.deepEqual(run(night('WSTGVVV'), [guard(4), kill(5), poison(4)]).dawn.dead, [4, 5]);
+  assert.deepEqual(run(night('WSTGVVV'), [guard(3), kill(3)]).dawn.dead, [], '可以守自己');
+});
+t('守衛：不能連守同一個人；隔一晚、或昨晚沒守就可以；可以不守', () => {
+  const s = night('WSTGVVV'); run(s, [guard(4)]); nextNight(s);
+  s.actions.nightPhase('guard'); assert.throws(() => s.actions.nightAct('guard', 4)); s.actions.nightAct('guard', 5); s.actions.nightAct('guard', null);
+  assert.ok(ROLE.guard.night.view({ g: s.get().game, act() {} }).lines[1].includes('昨晚守過 5 號'));
+  run(s); nextNight(s); s.actions.nightPhase('guard'); s.actions.nightAct('guard', 4);
+  s.actions.nightLock(); assert.throws(() => s.actions.nightAct('guard', 5), '時間到就不能改');
+});
+t('守衛：第一個睜眼；被打斷重選，之後才被打斷就留著', () => {
+  const s = night('WSTGVVV'); assert.deepEqual(G.nightPhases(s.get().game), ['guard', 'wolf', 'witch', 'seer']);
+  s.actions.nightPhase('guard'); s.actions.nightAct('guard', 4); s.actions.nightPhase('guard'); assert.equal(s.get().game.night.acts.length, 0);
+  s.actions.nightAct('guard', 4); s.actions.nightPhase('wolf'); s.actions.nightAct('kill', 4); s.actions.nightPhase('wolf');
+  assert.deepEqual(s.get().game.night.acts.map((x) => x.role), ['guard']);
+});
+t('守衛：女巫看到的一樣，不會提示有沒有被守', () => {
+  const see = (g4) => {
+    const s = night('WSTGVVV'); s.actions.nightPhase('guard'); s.actions.nightAct('guard', g4); s.actions.nightPhase('wolf'); s.actions.nightAct('kill', 4); s.actions.nightPhase('witch');
+    const { lines, choices, actions } = ROLE.witch.night.view({ g: s.get().game, ui: { pick: null }, act() {}, redraw() {} }); return [lines, choices, actions.map((x) => x[0])];
+  };
+  assert.deepEqual(see(4), see(5));
+});
+t('第一晚不殺人：守衛照樣睜眼，但不能守', () => {
+  const s = night('WSTGVVV', { safeFirst: true }); const plan = planNight(s.get().game, G.nightPhases(s.get().game), () => 1000);
+  assert.deepEqual(plan.filter((e) => e.type === 'say' && /open/.test(e.line)).map((e) => e.line), ['guard_open_safe', 'wolf_open_safe', 'witch_open', 'seer_open']);
+  s.actions.nightPhase('guard'); assert.throws(() => s.actions.nightAct('guard', 4)); assert.throws(() => s.actions.nightAct('guard', 3));
+  run(s); nextNight(s); s.actions.nightPhase('guard'); s.actions.nightAct('guard', 4);
+});
+t('保密：守衛活著或出局、有守沒守，時間表完全一樣；15 秒和 10 秒', () => {
+  const plan = (s) => planNight(s.get().game, G.nightPhases(s.get().game), () => 1000);
+  const a = night('WSTGVVVV'); const b = night('WSTGVVVV');
+  b.get().game.players[3].alive = false; assert.deepEqual(plan(a), plan(b));
+  assert.equal(plan(a).find((e) => e.phase === 'guard' && e.type === 'count').ms, 15000);
+  assert.equal(plan(night('WSTGVVV', { speed: 'fast' })).find((e) => e.phase === 'guard' && e.type === 'count').ms, 10000);
+  b.get().game.rules.reveal = true; b.get().game.players[3].out = { by: 'kill', round: 1 }; assert.ok(!G.nightPhases(b.get().game).includes('guard'));
+});
+
+const hunted = (acts, rules) => { const s = night('WSTHVVVW', rules); run(s, acts); s.actions.afterDawn(); return s; };
+t('獵人：被狼人殺可以帶走一個人，公布後才開槍，做完才檢查勝負', () => {
+  const s = hunted([kill(3)]); assert.equal(s.get().screen, 'OUTACT');
+  assert.deepEqual(dawnLines({ ...s.get().game }), ['dawn', 'dead_4']);
+  assert.throws(() => s.actions.afterOutAct()); assert.throws(() => s.actions.outAct(3), '不能帶走自己');
+  s.actions.outAct(0); assert.throws(() => s.actions.outAct(1), '只能開一槍');
+  const g = s.get().game; assert.deepEqual(g.players[0].out, { by: 'shot', round: 1 }); assert.deepEqual(g.outLog, [{ round: 1, after: 'DAWN', id: 3, target: 0 }]);
+  s.actions.afterOutAct(); assert.equal(s.get().screen, 'WORDS'); assert.deepEqual(s.get().game.words.queue, [3], '遺言只有獵人，被帶走的人沒有');
+  s.actions.wordsNext(); assert.equal(s.get().game.speak.order[0], 4); assert.ok(!s.get().game.speak.order.includes(0));
+});
+t('獵人：被毒、或被殺又被毒都不能開槍，直接跳過', () => {
+  assert.equal(hunted([poison(3)]).get().screen, 'WORDS'); assert.equal(hunted([kill(3), poison(3)]).get().screen, 'WORDS');
+  assert.equal(hunted([kill(3), save(3)]).get().screen, 'SPEAK'); assert.equal(hunted([kill(4)]).get().screen, 'WORDS');
+});
+t('獵人：被投票出局也可以，之後才留遺言、天黑', () => {
+  const s = night('WSTHVVVW'); run(s); s.actions.afterDawn(); toVote(s); vote(s, () => 3); assert.equal(s.get().screen, 'VERDICT');
+  s.actions.afterVerdict(); assert.equal(s.get().screen, 'OUTACT'); s.actions.outAct(null); s.actions.afterOutAct();
+  assert.equal(s.get().screen, 'WORDS'); s.actions.wordsNext(); assert.equal(s.get().screen, 'NIGHT');
+});
+t('獵人：帶走最後一隻狼，好人贏；帶走好人讓狼人追上，狼人贏', () => {
+  let s = night('WSTHVV'); run(s, [kill(3)]); s.actions.afterDawn(); s.actions.outAct(0); s.actions.afterOutAct(); assert.equal(s.get().game.result.winner, 'good');
+  s = night('WWSTHV'); run(s, [kill(4)]); s.actions.afterDawn(); assert.equal(s.get().screen, 'OUTACT', '還沒開槍不能先算輸贏');
+  s.actions.outAct(5); s.actions.afterOutAct(); assert.equal(s.get().game.result.winner, 'wolf');
+  s = night('WWSTHV'); run(s, [kill(4), poison(5)]); s.actions.afterDawn(); s.actions.outAct(0); s.actions.afterOutAct(); assert.equal(s.get().screen, 'WORDS', '還有一隻狼，繼續玩');
+});
+t('獵人：開槍途中重新整理，存檔接得回來；壞掉的不會卡住', () => {
+  const s = hunted([kill(3)]); const again = (x) => sanitizeState(JSON.parse(JSON.stringify(x)));
+  assert.equal(again(s.get()).screen, 'OUTACT'); s.actions.outAct(0); assert.equal(again(s.get()).game.outAct.done, true);
+  const bad = JSON.parse(JSON.stringify(s.get())); bad.game.outAct.id = 1; assert.equal(sanitizeState(bad).screen, 'SETUP'); bad.game.outAct = null; assert.equal(sanitizeState(bad).screen, 'SETUP');
+});
+t('守衛和獵人的局再來一局，還是有守衛和獵人', () => {
+  const s = night('WSTGHVV'); s.actions.endGame === undefined || run(s); s.actions.endGame(); s.actions.replay();
+  assert.deepEqual(G.rolesIn(s.get().game.players), ['wolf', 'seer', 'witch', 'guard', 'hunter', 'villager']);
+});
 t('v1.4 的存檔接著玩：用過的藥、選的人、出局原因都對', () => {
   const old = { v: 1, screen: 'NIGHT', game: { id: 1, players: ['wolf', 'seer', 'witch', 'villager', 'villager', 'villager', 'villager'].map((role, id) => ({ id, name: `p${id}`, role, alive: id !== 6, out: id === 6 ? { by: 'wolf', round: 1 } : null })), wolves: 1, rules: { reveal: false, safeFirst: false, speed: 'fast', talk: 60 }, dealing: { index: 7, seen: Array(7).fill(true) }, round: 2, potions: { save: false, poison: true }, night: { phase: 'witch', accepting: true, wolfTarget: 3, saved: true, poison: null, checked: null }, firstDeathDone: true, log: [{ round: 1, wolfTarget: 6, saved: false, poison: null, checked: 0 }] } };
   const { screen, game } = sanitizeState(old); assert.equal(screen, 'NIGHT'); assert.deepEqual(game.used, ['witch:save']); assert.deepEqual(resolveNight(game.night.acts), []);

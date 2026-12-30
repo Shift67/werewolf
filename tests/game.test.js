@@ -209,7 +209,7 @@ t('語音檔一個都不少', () => {
   const all = expandLines(JSON.parse(readFileSync(new URL('data/voice-lines.json', root), 'utf8')));
   const missing = Object.keys(all).filter((k) => !existsSync(new URL(`audio/${k}.mp3`, root)));
   if (process.env.SKIP_VOICE) { console.log(`    （還缺 ${missing.length} 個語音檔）`); return; }
-  assert.deepEqual(missing, []); assert.equal(Object.keys(all).length, 76);
+  assert.deepEqual(missing, []); assert.equal(Object.keys(all).length, 83);
 });
 t('壞掉的存檔和設定都回到能玩的狀態', () => {
   for (const bad of [null, 5, {}, { v: 1, screen: 'NIGHT' }, { v: 1, screen: 'NIGHT', game: { players: [] } }]) assert.equal(sanitizeState(bad).screen, 'SETUP');
@@ -280,8 +280,8 @@ t('結果頁：每晚結果、每張票投給誰', () => {
   assert.deepEqual(b.lines, [['6 號 4 票', b.lines[0][1]], ['5 號 1 票', b.lines[1][1]], ['棄票 1 票', b.lines[2][1]]]);
   assert.deepEqual(g.dayLog[1].ballots.map((x) => x.target), [5, 5, 4, 5, null, 5]);
 });
-t('紙條：四種身分的說明一樣長，版面才不會洩漏；投票沒有紅色', () => {
-  assert.deepEqual(Object.values(G.ROLE_DESC).map((x) => Array.from(x).length), [11, 11, 11, 11]);
+t('紙條：每種身分的說明一樣長，版面才不會洩漏；投票沒有紅色', () => {
+  assert.deepEqual(Object.values(G.ROLE_DESC).map((x) => Array.from(x).length), [11, 11, 11, 11, 11, 11]);
   for (const c of G.VOTE_COLORS) { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); assert.ok(!(r > 180 && g < 70 && b < 80), c); }
 });
 t('名字裡的表情符號和國旗算一個字，不會被拆壞', () => {

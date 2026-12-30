@@ -12,7 +12,7 @@
 | `js/roles/index.js` | 匯入，放進 `ALL`。位置就是牌的順序，平民放最後 |
 | `js/modes.js` | 把角色的 `id` 放進 `fixed`（每局都有）或 `optional`（設定頁自己開關） |
 | `js/version.js` | 版本號加 0.1，寫更新紀錄 |
-| `tests/` | `roles.test.js` 加規則測試，`sim.test.js` 加他晚上會怎麼玩 |
+| `tests/` | 見下面「測試要補什麼」 |
 
 然後照這個順序跑：
 
@@ -28,7 +28,17 @@ npm run check && npm test
 - 每晚選一個人、可以改：`wolf.js`
 - 每晚選一個人、按了就算：`seer.js`
 - 整局只能用幾次：`witch.js`
+- 每晚選一個人、可以改、不能連續選同一個：`guard.js`
+- 出局時才行動：`hunter.js`
 - 沒有晚上的行動：`villager.js`
+
+### 測試要補什麼
+
+- `roles.test.js`：這個角色的規則，一條規則一個測試
+- `sim.test.js`：他會怎麼玩，和新的角色組合
+- `game.test.js`：語音句數，和 `ROLE_DESC` 的長度多一個 11
+- `robot.cjs`：角色名稱、畫面上可以點誰、結算和結果頁的字。這裡的規則要另外寫，不能用 `js/` 的程式，才抓得到錯
+- `scenes.cjs`：新畫面的截圖。`e2e.cjs` 的 `note` 加上新身分，有晚上行動的話 `secret2` 也要加
 
 ### 不能違反的規矩
 

@@ -1,4 +1,4 @@
-// 模擬：node tests/sim.test.js [每種人數幾局]
+// 模擬：node tests/sim.test.js [每種人數幾局] [人數，例如 6,7] [角色組合：none、guard、hunter、guard+hunter，用逗號分開，不給就全部]
 // 1. 隨機亂按：每局都要能結束，不能卡住，也不能選到已出局的人。
 // 2. 亂玩和認真玩：好人亂投，和好人跟著預言家的查驗結果投，比較好人勝率。
 import assert from 'node:assert/strict';
@@ -8,11 +8,15 @@ const GAMES = Number(process.argv[2]) || 1000;
 const rnd = (k) => Math.floor(Math.random() * k);
 const pick = (a) => a[rnd(a.length)];
 
+const COMBOS = (process.argv[4] || 'none,guard,hunter,guard+hunter').split(',').map((c) => (c === 'none' ? [] : c.split('+')));
+const SIZES = process.argv[3] ? process.argv[3].split(',').map(Number) : [4, 5, 6, 7, 8, 9, 10];
+
 /** mode：random 全部亂按 ／ casual 狼人和神職正常、好人亂投 ／ serious 好人跟著查驗結果投 */
-function play(n, mode) {
+function play(n, mode, extras) {
   const s = createStore({ persist: false, randInt: rnd });
   const p = G.preset(n);
-  s.actions.startGame({ names: Array.from({ length: n }, (_, i) => `p${i}`), wolves: p.wolves, rules: { ...p, reveal: rnd(2) === 1, speed: 'fast' } });
+  s.actions.startGame({ names: Array.from({ length: n }, (_, i) => `p${i}`), wolves: p.wolves, extras, rules: { ...p, reveal: rnd(2) === 1, speed: 'fast' } });
+  assert.deepEqual(s.get().game.extras, extras); for (const r of extras) assert.equal(s.get().game.players.filter((q) => q.role === r).length, 1);
   const known = new Map(); // 預言家查到的：id → 是不是狼
   const aliveSafe = (id) => assert.ok(s.get().game.players[id].alive, '選到已出局的人');
   for (let step = 0; step < 2000; step++) {
@@ -24,6 +28,16 @@ function play(n, mode) {
     else if (screen === 'NIGHT') {
       const phases = G.nightPhases(g);
       const live = (r) => phases.includes(r) && A.some((q) => q.role === r);
+      if (live('guard')) { // 認真玩：預言家大家都認得，解藥用掉後能守就守他
+        x.nightPhase('guard');
+        const c = G.ROLE.guard.night.options(s.get().game).guard;
+        const seer = A.find((q) => q.role === 'seer')?.id;
+        const last = g.log.at(-1)?.acts.find((q) => q.type === 'guard')?.target ?? null;
+        assert.ok(!c.includes(last) || last === null, '可以連守同一個人');
+        const both = mode === 'serious' && g.used.length === 0; // 女巫還有解藥，又守又救會出局，先不守
+        if (c.length && !both && (mode !== 'random' || rnd(8))) { const id = mode === 'serious' && c.includes(seer) ? seer : pick(c); aliveSafe(id); x.nightAct('guard', id); }
+        x.nightLock();
+      }
       if (live('wolf')) {
         x.nightPhase('wolf');
         const c = G.wolfChoices(g).filter((id) => mode === 'random' || g.players[id].role !== 'wolf');
@@ -47,6 +61,15 @@ function play(n, mode) {
         x.nightLock();
       }
       x.finishNight();
+    }
+    else if (screen === 'OUTACT') {
+      if (g.outAct.done) { x.afterOutAct(); continue; }
+      const me = g.players[g.outAct.id];
+      assert.ok(me.role === 'hunter' && ['kill', 'vote'].includes(me.out.by), '不能開槍的人開槍了');
+      const c = A.map((q) => q.id);
+      const id = mode === 'random' ? (rnd(4) ? pick(c) : null) : mode === 'casual' ? pick(c) : c.find((q) => known.get(q)) ?? null; // 認真玩：查到狼才開槍
+      if (id !== null) aliveSafe(id);
+      x.outAct(id);
     }
     else if (screen === 'DAWN') x.afterDawn();
     else if (screen === 'WORDS') x.wordsNext();
@@ -72,15 +95,19 @@ function play(n, mode) {
   throw new Error('這局沒有結束');
 }
 
-console.log(`人數  亂按平均晚數  亂投好人勝率  認真玩好人勝率（各 ${GAMES} 局）`);
-for (let n = 4; n <= 10; n++) {
-  let rounds = 0; let a = 0; let b = 0;
-  for (let i = 0; i < GAMES; i++) {
-    rounds += play(n, 'random').rounds;
-    a += play(n, 'casual').winner === 'good';
-    b += play(n, 'serious').winner === 'good';
+const NAME = { guard: '守衛', hunter: '獵人' };
+console.log(`人數  亂按平均晚數  亂投好人勝率  認真玩好人勝率  多開的角色（各 ${GAMES} 局）`);
+for (const n of SIZES) {
+  for (const extras of COMBOS) {
+    if (extras.length && n < 6) continue;
+    let rounds = 0; let a = 0; let b = 0;
+    for (let i = 0; i < GAMES; i++) {
+      rounds += play(n, 'random', extras).rounds;
+      a += play(n, 'casual', extras).winner === 'good';
+      b += play(n, 'serious', extras).winner === 'good';
+    }
+    const pct = (k) => `${((k / GAMES) * 100).toFixed(1)}%`;
+    console.log(`${String(n).padStart(3)}   ${(rounds / GAMES).toFixed(1).padStart(8)}  ${pct(a).padStart(12)}  ${pct(b).padStart(12)}  ${extras.map((r) => NAME[r]).join('＋') || '沒有'}`);
+    assert.ok(b - a > GAMES * 0.05, `${n} 人：認真玩沒有明顯比較好`);
   }
-  const pct = (k) => `${((k / GAMES) * 100).toFixed(1)}%`;
-  console.log(`${String(n).padStart(3)}   ${(rounds / GAMES).toFixed(1).padStart(8)}  ${pct(a).padStart(12)}  ${pct(b).padStart(12)}`);
-  assert.ok(b - a > GAMES * 0.05, `${n} 人：認真玩沒有明顯比較好`);
 }

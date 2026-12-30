@@ -17,7 +17,7 @@ const STUCK_MS = 25000; // 畫面這麼久（真的時間）沒有往前走，�
 const DIR = path.join(__dirname, 'screenshots');
 // iPad Pro 11 吋直放和橫放。TURN=0 只用直放、TURN=1 只用橫放，中途不轉
 const SCREENS = [[834, 1194], [1194, 834]].filter((_, i) => process.env.TURN == null || Number(process.env.TURN) === i);
-const LABEL = { wolf: '狼人', seer: '預言家', witch: '女巫', villager: '平民' };
+const LABEL = { wolf: '狼人', seer: '預言家', witch: '女巫', guard: '守衛', hunter: '獵人', villager: '平民' };
 const ID = Object.fromEntries(Object.entries(LABEL).map(([k, v]) => [v, k]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -98,7 +98,11 @@ class Robot {
     this.cdp = await this.ctx.newCDPSession(this.page);
     const n = 4 + rnd.int(7);
     this.names = Array.from({ length: n }, (_, i) => rnd.pick(['', '小', '大', '阿']) + '明華美雄凱芳志春佩安'[i] + (rnd.chance(0.12) ? '名字很長很長的人' : ''));
+    // EXTRAS=guard,hunter 指定要開哪些角色（空的就是都不開）；不給就隨機
+    const want = process.env.EXTRAS == null ? ['guard', 'hunter'].filter(() => rnd.chance(0.6)) : process.env.EXTRAS.split(',').filter(Boolean);
+    this.extras = n >= 6 ? want : []; // 人不夠就算打開了也沒有
     this.set = {
+      extras: want,
       count: n,
       names: this.names,
       wolves: 1 + rnd.int(Math.ceil(n / 2) - 1),
@@ -140,6 +144,7 @@ class Robot {
   async look() {
     const ui = await this.page.evaluate(look);
     this.caps.push(...ui.caps);
+    for (const c of ui.caps) { const who = ID[c.split('請睜眼')[0]]; if (who && c.includes('請睜眼')) this.called.add(who); } // 主持人今晚真的叫過誰
     this.url = this.url || ui.url;
     this.check(!this.noise.length, `不該有的訊息 ${this.noise.join('、')}`);
     this.check(ui.title === '狼人殺' && ui.url === this.url, `標題或網址變了 ${ui.title} ${ui.url}`);
@@ -193,6 +198,7 @@ class Robot {
   async resume(ui) {
     const guarded = ['NIGHT', 'DAWN'].includes(ui.saved);
     this.check(guarded ? same(ui.btns.map((b) => b.text), ['繼續']) : same(ui.btns.map((b) => b.text), ['放棄', '繼續']), `「繼續」頁的按鈕不對：${ui.btns.map((b) => b.text)}`);
+    if (ui.saved === 'NIGHT' && ui.phase === 'guard') this.night.guard = null;
     if (ui.saved === 'NIGHT' && ui.phase === 'wolf') this.night.wolf = null; // 從狼人階段開頭重來，沒算數的選擇要清掉
     this.caps = [];
     await this.press('繼續', (x) => x.screen !== 'gate');
@@ -317,7 +323,7 @@ class Robot {
 
   // ---------- 一局 ----------
   async play() {
-    Object.assign(this, { roles: [], dead: {}, round: 0, potions: { save: true, poison: true }, hadDeath: false, story: [], caps: [], seen: 0, moved: Date.now(), messed: this.messed || {}, dragged: false, muted: false });
+    Object.assign(this, { roles: [], dead: {}, round: 0, potions: { save: true, poison: true }, hadDeath: false, story: [], caps: [], called: new Set(), missed: 0, seen: 0, moved: Date.now(), messed: this.messed || {}, dragged: false, muted: false });
     this.wild = this.rnd.pick([0, 0.02, 0.06]);
     await this.press('開始', (ui) => ui.screen === 'dealing');
     await this.deal();
@@ -352,7 +358,7 @@ class Robot {
       }
     }
     const count = (r) => this.roles.filter((x) => x === r).length;
-    this.check(count('wolf') === this.set.wolves && count('seer') === 1 && count('witch') === 1 && this.roles.length === n, `身分數量不對：${this.roles}`);
+    this.check(count('wolf') === this.set.wolves && count('seer') === 1 && count('witch') === 1 && ['guard', 'hunter'].every((r) => count(r) === (this.extras.includes(r) ? 1 : 0)) && this.roles.length === n, `身分數量不對：${this.roles}`);
     for (;;) {
       const ui = await this.until((x) => x.screen === 'dealing' && x.center.length && this.btn(x, '開始天黑'), '天黑前');
       if (!ui || await this.mess(ui, 'ready')) continue;
@@ -363,11 +369,11 @@ class Robot {
     }
   }
 
-  newNight() { this.round += 1; this.night = { wolf: null, saved: false, poison: null, seen: null }; }
+  newNight() { this.round += 1; this.called = new Set(); this.lastGuard = this.night?.guard ?? null; this.night = { guard: null, wolf: null, saved: false, poison: null, seen: null }; }
 
   async nightTime() {
     const { rules } = this.set;
-    const want = ['wolf', 'witch', 'seer'].filter((r) => !rules.reveal || this.living(r));
+    const want = [...(this.extras.includes('guard') ? ['guard'] : []), 'wolf', 'witch', 'seer'].filter((r) => !rules.reveal || this.living(r));
     this.trail.push(`第 ${this.round} 晚 ${want}`);
     let turn = 0;
     for (;;) {
@@ -377,20 +383,22 @@ class Robot {
       if (await this.mess(ui, 'night')) continue;
       if (ui.role && ui.open) {
         const role = ID[ui.role];
+        while (role !== want[turn] && role !== want[turn - 1] && this.called.has(want[turn])) { turn += 1; this.missed += 1; } // 主持人叫過了，是機器人在忙別的沒看到
         this.check(role === want[turn] || role === want[turn - 1], `現在應該叫 ${want[turn]}，畫面是 ${role}`);
         if (role === want[turn]) { turn += 1; await this.act(role); }
       }
       await sleep(12);
     }
+    while (turn < want.length && this.called.has(want[turn])) { turn += 1; this.missed += 1; }
     this.check(turn === want.length, `晚上只叫了 ${turn} 個角色，應該是 ${want}`);
-    const { wolf, saved, poison } = this.night;
+    const { guard, wolf, saved, poison } = this.night;
     const by = {};
-    if (wolf != null && !saved) by[wolf] = 'wolf';
+    if (wolf != null && saved === (guard === wolf)) by[wolf] = 'wolf'; // 都沒有，或是又救又守
     if (poison != null) by[poison] = by[poison] ? 'both' : 'poison';
     this.fresh = Object.keys(by).map(Number).sort((a, b) => a - b);
-    this.story.push({ night: this.round, ...this.night, fresh: this.fresh, witch: this.living('witch'), seer: this.living('seer') });
+    this.story.push({ night: this.round, ...this.night, fresh: this.fresh, witch: this.living('witch'), seer: this.living('seer'), guarding: this.living('guard') });
     for (const id of this.fresh) this.dead[id] = { by: by[id], round: this.round };
-    this.trail.push(`狼選 ${wolf} 救 ${saved} 毒 ${poison} 查 ${this.night.seen} → 出局 ${this.fresh}`);
+    this.trail.push(`守 ${guard} 狼選 ${wolf} 救 ${saved} 毒 ${poison} 查 ${this.night.seen} → 出局 ${this.fresh}`);
   }
 
   /** 畫面上可以點的號碼要跟規則一樣。 */
@@ -409,6 +417,22 @@ class Robot {
     if (this.safeNight() && role !== 'seer') { this.check(ui.lines[0] === '第一晚不殺人', `第一晚不殺人：${ui.lines}`); this.can(ui, [], role); return; }
     const off = ui.seats.findIndex((s) => s.off);
     if (off >= 0 && rnd.chance(0.5)) { await this.tap(ui.seats[off], 2); const now = await this.look(); if (now.role === ui.role) this.check(same(now.lines, ui.lines), `點了不能點的 ${off + 1} 號，畫面卻變了：${now.lines}`); }
+
+    if (role === 'guard') {
+      const last = this.lastGuard;
+      const ids = this.alive().filter((i) => i !== last);
+      this.can(ui, ids, '守衛');
+      this.check(ui.lines[1] === (last != null && !this.dead[last] ? `昨晚守過 ${last + 1} 號，不能連守` : '不選就是不守') || night.guard != null, `守衛的提示不對：${ui.lines}`);
+      const times = rnd.pick([0, 1, 1, 1, 2, 4]);
+      for (let i = 0; i < times; i++) {
+        const id = rnd.pick(ids);
+        ui = await this.seat(ui, id, `守 ${id + 1} 號`);
+        if (!ui) return;
+        night.guard = id;
+      }
+      if (times && rnd.chance(0.1)) { await this.tap(this.btn(ui, '改成不守')); ui = await this.look(); if (ui.role === '守衛' && ui.lines[0] === '選一個人守') night.guard = null; }
+      return;
+    }
 
     if (role === 'wolf') {
       this.can(ui, this.alive(), '狼人');
@@ -469,11 +493,12 @@ class Robot {
     const role = (i) => (reveal ? [`他的身分是${LABEL[this.roles[i]]}。`] : []);
     const f = this.fresh;
     const say = ['天亮了，請睜眼。', ...(!f.length ? ['昨晚是平安夜，沒有人出局。'] : f.length === 1 ? [`昨晚出局的是 ${f[0] + 1} 號。`, ...role(f[0])] : ['昨晚有兩個人出局。', ...f.flatMap((i) => [`${i + 1} 號。`, ...role(i)])])];
-    const win = this.winner();
-    const words = f.length && !this.hadDeath && !win;
-    const next = win ? '看結果' : words ? '留遺言' : '開始發言';
+    const gun = f.find((i) => this.roles[i] === 'hunter' && this.dead[i].by === 'wolf') ?? null;
+    let win = this.winner();
+    let words = f.length && !this.hadDeath && !win;
+    const next = gun != null ? '獵人開槍' : win ? '看結果' : words ? '留遺言' : '開始發言';
     for (;;) {
-      const ui = await this.until((x) => x.screen === 'dawn' && this.btn(x, /^(看結果|留遺言|開始發言)$/), '天亮');
+      const ui = await this.until((x) => x.screen === 'dawn' && this.btn(x, /^(看結果|留遺言|開始發言|獵人開槍)$/), '天亮');
       if (!ui) continue;
       const from = this.caps.lastIndexOf(say[0]);
       this.check(same(this.caps.slice(from), say), `天亮念的不對：${this.caps.slice(from).join('')}，應該是 ${say.join('')}`);
@@ -484,11 +509,63 @@ class Robot {
       if (!await this.press(next, (x) => x.screen !== 'dawn')) continue;
       break;
     }
+    if (gun != null) { win = await this.shoot(gun, (w) => (w ? '看結果' : this.hadDeath ? '開始發言' : '留遺言')); words = !this.hadDeath && !win; }
     if (f.length) this.hadDeath = true;
     if (win) return true;
     if (words) await this.talk('words', f, () => '開始發言');
     this.first = f.length ? this.clockwise((f[0] + 1) % this.roles.length)[0] : null;
     return false;
+  }
+
+  /** 獵人開槍：選一個活著的人，或不開槍，或放到時間到。回傳現在誰贏了。 */
+  async shoot(id, after) {
+    const { rnd } = this;
+    const { reveal } = this.set.rules;
+    const plan = rnd.pick(['shoot', 'shoot', 'shoot', 'skip', 'late']);
+    const targets = this.alive();
+    let target = null;
+    let began = null;
+    this.caps = [];
+    for (;;) {
+      const ui = await this.until((x) => x.screen === 'outact' && (x.votes.length || x.center.length), '獵人');
+      if (!ui) continue;
+      if (ui.center.length) { this.check(plan === 'late' || target != null, '還沒選，獵人就做完了'); break; }
+      began = began || Date.now();
+      this.check(ui.voter?.startsWith(`${id + 1} 號`), `應該是 ${id + 1} 號開槍，畫面是 ${ui.voter}`);
+      this.check(same(ui.votes.map((v) => v.n - 1), targets), `獵人可以帶走的人不對：${ui.votes.map((v) => v.n)}`);
+      if (plan !== 'late' && await this.mess(ui, 'outact')) continue;
+      if (plan === 'late') { await sleep(20); continue; }
+      if (plan === 'skip') { target = 'skip'; if (await this.press('不開槍', (x) => x.screen === 'outact' && x.center.length)) break; target = null; continue; }
+      const t = rnd.pick(targets);
+      await this.tap(ui.votes.find((v) => v.n === t + 1));
+      const now = await this.look();
+      const ok = this.btn(now, `帶走 ${t + 1} 號`);
+      if (now.screen !== 'outact' || !ok) continue; // 保護時間內，或又被點掉了
+      target = t;
+      if (await this.press(`帶走 ${t + 1} 號`, (x) => x.screen === 'outact' && x.center.length)) break;
+      if ((await this.look()).votes.length) target = null;
+    }
+    // 真的帶走了誰，看畫面；要嘛是選的人，要嘛時間到了沒有人
+    const shown = await this.until((x) => x.screen === 'outact' && x.center.length, '獵人公布');
+    if (target === 'skip') target = null;
+    if (shown && shown.center[0].includes('沒有開槍')) { this.check(target == null || Date.now() - began > (20000 / K) * 0.8, '按了帶走，卻變成沒有開槍'); target = null; } else if (shown) this.check(shown.center.includes(`${target + 1} 號`), `帶走的人不對：${shown.center}，應該是 ${target + 1} 號`);
+    this.trail.push(`${id + 1} 號獵人帶走 ${target == null ? '沒有人' : target + 1}`);
+    if (target != null) this.dead[target] = { by: 'shot', round: this.round };
+    this.story.push({ gun: true, day: this.round, id, target });
+    const win = this.winner();
+    const say = target == null ? ['獵人沒有開槍。'] : [`${target + 1} 號出局。`, ...(reveal ? [`他的身分是${LABEL[this.roles[target]]}。`] : [])];
+    for (;;) {
+      const ui = await this.until((x) => x.screen === 'outact' && this.btn(x, /^(看結果|留遺言|開始發言)$/), '獵人做完');
+      if (!ui) continue;
+      this.check(this.btn(ui, after(win)), `開槍後應該是「${after(win)}」：${ui.btns.map((b) => b.text)}`);
+      this.check(same(this.caps.slice(-say.length), say), `獵人之後念的不對：${this.caps.slice(-3)}，應該是 ${say}`);
+      this.table(ui);
+      if (await this.mess(ui, 'outact')) continue;
+      this.caps = [];
+      if (await this.press(after(win), (x) => x.screen !== 'outact')) break;
+      if ((await this.look()).screen !== 'outact') break;
+    }
+    return win;
   }
 
   /** 圓桌：出局的人都蓋章；有公開身分的話章上是身分。 */
@@ -576,10 +653,11 @@ class Robot {
   async afterVote({ kind, id, max }) {
     const { reveal } = this.set.rules;
     if (kind === 'out') this.dead[id] = { by: 'vote', round: this.round };
-    const win = this.winner();
-    const next = win ? '看結果' : kind === 'out' ? '留遺言' : '天黑';
+    const gun = kind === 'out' && this.roles[id] === 'hunter';
+    let win = this.winner();
+    const next = gun ? '獵人開槍' : win ? '看結果' : kind === 'out' ? '留遺言' : '天黑';
     for (;;) {
-      const ui = await this.until((x) => (x.screen === 'verdict' ? this.btn(x, /^(看結果|留遺言|天黑)$/) : this.late && x.screen !== 'voting'), '開票');
+      const ui = await this.until((x) => (x.screen === 'verdict' ? this.btn(x, /^(看結果|留遺言|天黑|獵人開槍)$/) : this.late && x.screen !== 'voting'), '開票');
       if (!ui) continue;
       if (ui.screen !== 'verdict') { if (next === '天黑') this.newNight(); break; }
       this.check(this.btn(ui, next), `開票後應該是「${next}」：${ui.btns.map((b) => b.text)}`);
@@ -590,6 +668,7 @@ class Robot {
       if (await this.press(next, (x) => x.screen !== 'verdict')) break;
       if (next === '天黑' && (await this.look()).saved !== 'NIGHT') this.round -= 1;
     }
+    if (gun) win = await this.shoot(id, (w) => (w ? '看結果' : '留遺言'));
     if (win) return true;
     if (kind === 'out') { this.newNight(); this.caps = []; await this.talk('words', [id], () => '天黑'); }
     return false;
@@ -600,17 +679,19 @@ class Robot {
     const { title, people, story } = ui.result;
     const win = this.winner();
     this.check(title === { good: '好人獲勝', wolf: '狼人獲勝' }[win], `結果不對：${title}，應該是 ${win}`);
-    const fate = (i) => { const d = this.dead[i]; return !d ? '活到最後' : { wolf: `第 ${d.round} 晚被狼人殺`, poison: `第 ${d.round} 晚被毒`, both: `第 ${d.round} 晚被殺又被毒`, vote: `第 ${d.round} 天投票出局` }[d.by]; };
+    const fate = (i) => { const d = this.dead[i]; return !d ? '活到最後' : { wolf: `第 ${d.round} 晚被狼人殺`, poison: `第 ${d.round} 晚被毒`, both: `第 ${d.round} 晚被殺又被毒`, shot: `第 ${d.round} 天被帶走`, vote: `第 ${d.round} 天投票出局` }[d.by]; };
     this.check(same(people, this.roles.map((r, i) => [LABEL[r], fate(i)])), `結果頁的人不對：${JSON.stringify(people)}`);
     const n = (i) => `${i + 1} 號`;
     const want = this.story.map((s) => {
       if (s.night) {
         const safe = this.set.rules.safeFirst && s.night === 1;
         return [`第 ${s.night} 晚${s.fresh.length ? `${s.fresh.map(n).join('、')}出局` : '平安夜'}`,
+          ...(this.extras.includes('guard') ? [`守衛${!s.guarding ? '已出局' : safe ? '不能守人' : s.guard == null ? '沒有守人' : `守了 ${n(s.guard)}`}`] : []),
           `狼人${safe ? '第一晚不殺人' : s.wolf == null ? '空刀' : `選了 ${n(s.wolf)}`}`,
           `女巫${!s.witch ? '已出局' : safe ? '不能用藥' : s.saved ? `救了 ${n(s.wolf)}` : s.poison != null ? `毒了 ${n(s.poison)}` : '沒有用藥'}`,
           `預言家${!s.seer ? '已出局' : s.seen == null ? '沒有查驗' : `查 ${n(s.seen)}，是${this.roles[s.seen] === 'wolf' ? '狼人' : '好人'}`}`];
       }
+      if (s.gun) return [`第 ${s.day} 天獵人${s.target == null ? '沒有開槍' : `${n(s.target)}出局`}`, `${n(s.id)}${s.target == null ? '沒有帶走人' : `帶走 ${n(s.target)}`}`];
       const got = [...new Set(s.cast)].map((t) => [t, s.order.filter((_, i) => s.cast[i] === t)]).sort((a, b) => (a[0] == null) - (b[0] == null) || b[1].length - a[1].length || a[0] - b[0]);
       return [`第 ${s.day} 天${s.again ? '重新投票' : '投票'}${{ out: `${n(s.id)}出局`, tie: '平票，再投一次', tie_again: '又平票，沒有人出局', nobody: '全部棄票，沒有人出局' }[s.kind]}`,
         ...got.map(([t, by]) => `${t == null ? `棄票 ${by.length} 票` : `${n(t)} ${by.length} 票`}${by.map((v) => v + 1).join('、')} 號投的`)];
@@ -631,12 +712,14 @@ class Robot {
   const lost = [];
   let next = 0;
   let days = 0;
+  let missed = 0;
   const work = async () => {
     while (next < total) {
       const r = new Robot(browser, next++);
       try {
         await r.open();
         await r.play();
+        missed += r.missed;
         wins[r.winner()] = (wins[r.winner()] || 0) + 1;
         days += r.round;
         // 同一批人再來一局：上一局的東西不能留下來
@@ -658,5 +741,6 @@ class Robot {
   console.log(`  ${failed.length ? '失敗' : '通過'}  機器人玩了 ${total} 局、${days} 天，失敗 ${failed.length} 局（好人贏 ${wins.good || 0}、狼人贏 ${wins.wolf || 0}），${Math.round((Date.now() - t0) / 1000)} 秒`);
   console.log(`        搗亂：${Object.entries(messed).map(([k, v]) => `${k} ${v}`).join('、') || '沒有'}`);
   console.log(`        點了沒收到：${lost.length ? lost.join('、') : '0 次'}`);
+  console.log(`        主持人叫了、機器人在忙沒看到：${missed} 次`);
   process.exitCode = failed.length ? 1 : 0;
 })();

@@ -24,9 +24,11 @@
 import wolf from './wolf.js';
 import seer from './seer.js';
 import witch from './witch.js';
+import guard from './guard.js';
+import hunter from './hunter.js';
 import villager from './villager.js';
 
-const ALL = [wolf, seer, witch, villager];
+const ALL = [wolf, seer, witch, guard, hunter, villager];
 
 export const ROLE = Object.fromEntries(ALL.map((r) => [r.id, r]));
 export const ROLES = ALL.map((r) => r.id);

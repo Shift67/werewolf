@@ -33,6 +33,13 @@
     "witch_open": "女巫請睜眼。看平板，決定要不要用藥。",
     "witch_close": "女巫請閉眼。",
     "is_witch": "他的身分是女巫。",
+    "guard_open": "守衛請睜眼。選一個要守的人。",
+    "guard_open_safe": "守衛請睜眼。第一晚不能守人。",
+    "guard_close": "守衛請閉眼。",
+    "is_guard": "他的身分是守衛。",
+    "is_hunter": "他的身分是獵人。",
+    "hunter_act": "獵人可以開槍，帶走一個人。",
+    "hunter_skip": "獵人沒有開槍。",
     "is_villager": "他的身分是平民。"
   }
 }

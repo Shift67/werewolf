@@ -1,7 +1,7 @@
 // Service worker：第一次打開時把所有檔案（包含主持人語音）存起來，之後沒有網路也能玩。
 // 每次上線都要把這裡的版本改成跟 js/version.js 一樣（npm run check 會檢查），玩家才會換到新版。
 
-const CACHE = 'werewolf-v1.5';
+const CACHE = 'werewolf-v1.6';
 
 const FILES = [
   './',
@@ -25,6 +25,8 @@ const FILES = [
   './js/storage.js',
   './js/version.js',
   './js/voice.js',
+  './js/roles/guard.js',
+  './js/roles/hunter.js',
   './js/roles/index.js',
   './js/roles/seer.js',
   './js/roles/villager.js',
