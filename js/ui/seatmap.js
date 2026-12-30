@@ -57,20 +57,19 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
       const tag = h('span', { class: 'seat-tag' },
         h('span', { class: `seat-num${num(id) === 6 || num(id) === 9 ? ' is-marked' : ''}` }, String(num(id))),
         h('span', { class: `seat-name${longName(name)}` }, name));
-      const labelEl = h('span', { class: 'seat-label' }, tag);
       const hit = h('span', { class: 'seat-hit', 'aria-hidden': 'true' });
       const li = h('li', { class: 'seat', dataset: { id: String(id) } },
         h('i', { class: 'seat-stem', 'aria-hidden': 'true' }),
         h('i', { class: 'seat-pin', 'aria-hidden': 'true' }),
         hit,
-        labelEl);
+        tag);
       if (editable) {
-        labelEl.setAttribute('role', 'button');
-        labelEl.setAttribute('tabindex', '0');
-        labelEl.setAttribute('aria-label', `${name}，拖動調整座位`);
+        tag.setAttribute('role', 'button');
+        tag.setAttribute('tabindex', '0');
+        tag.setAttribute('aria-label', `${name}，拖動調整座位`);
         hit.addEventListener('pointerdown', (e) => startDrag(e, id));
-        labelEl.addEventListener('pointerdown', (e) => startDrag(e, id));
-        labelEl.addEventListener('keydown', (e) => {
+        tag.addEventListener('pointerdown', (e) => startDrag(e, id));
+        tag.addEventListener('keydown', (e) => {
           // 鍵盤：左右鍵逆時針／順時針移動 5°
           if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
           e.preventDefault();

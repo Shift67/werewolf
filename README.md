@@ -47,7 +47,7 @@ python3 -m http.server 8765
 2. 跑 `npm test` 和 `npm run check`。
 3. 開著伺服器，跑瀏覽器測試（需要 Playwright）。一次跑一個，電腦太忙結果會不準：
    - `node tests/robot.cjs 40`：機器人用觸控玩 40 局，每一步都跟規則對答案，中間會亂搗蛋
-   - `node tests/shots.cjs`：每個畫面在 14 種螢幕截圖，檢查字有沒有被切掉、疊在一起
+   - `node tests/shots.cjs`：每個畫面在 23 種螢幕截圖（包含有瀏海的），檢查字有沒有被切掉、疊在一起
    - `node tests/e2e.cjs all`：保密、中斷、沒聲音、離線、首頁等等
 4. 推到 `main`，GitHub Pages 會自動更新。
 

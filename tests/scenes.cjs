@@ -30,6 +30,11 @@ const SIZES = {
   se: [375, 547], phone: [390, 664], tall: [430, 740], land: [844, 340], seland: [667, 331],
   mini: [1133, 670], miniport: [744, 1026], pad: [820, 1092], padland: [1180, 714], split: [507, 1000],
   pro: [1024, 1292], proland: [1366, 950], desk: [1440, 860], wide: [1920, 970],
+  // 規格指定的四個尺寸
+  spec1: [390, 844], spec2: [1024, 768], spec3: [768, 1024], spec4: [1440, 900],
+  // 有瀏海和底部橫條的裝置：手機直放、手機橫放（加到主畫面、在 Safari 裡）、平板加到主畫面
+  app: [390, 844, { top: 47, bottom: 34 }], appland: [844, 390, { left: 47, right: 47, bottom: 21 }], notch: [844, 340, { left: 47, right: 47, bottom: 21 }],
+  padapp: [820, 1180, { top: 24, bottom: 20 }], padappland: [1180, 820, { top: 24, bottom: 20 }],
 };
 
 const R = 'WSTVVWVVVV';

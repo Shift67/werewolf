@@ -21,13 +21,14 @@ const PAGES = Number(process.env.PAGES || 5); // 同時開幾頁
   const bad = [];
   const one = async (size, name) => {
     const [game, go, set = {}] = SCENES[name];
-    const [width, height] = SIZES[size];
+    const [width, height, safe = null] = SIZES[size];
     const c = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'block' });
     const p = await c.newPage();
     const say = (x) => bad.push(`${size} ${name}：${x}`);
     p.on('console', (m) => { if (!m.text().includes('blocked by Playwright')) say(`console ${m.text()}`); });
     p.on('pageerror', (e) => say(`例外 ${e.message}`));
-    await speedUp(p, K);
+    const cdp = await speedUp(p, K);
+    if (safe) await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, right: 0, bottom: 0, left: 0, ...safe } });
     await p.addInitScript(([g, names, s]) => {
       window.addEventListener('hushed', (e) => console.error(`吞掉的錯誤 ${e.detail?.stack || e.detail}`));
       if (g && !sessionStorage.x) { sessionStorage.x = 1; localStorage.setItem('werewolf.state', JSON.stringify(g)); }
@@ -39,7 +40,7 @@ const PAGES = Number(process.env.PAGES || 5); // 同時開幾頁
       await p.waitForSelector('#app *');
       await new Promise((r) => setTimeout(r, 250));
       await go(p);
-      (await p.evaluate(layoutProblems)).forEach(say);
+      (await p.evaluate(layoutProblems, { safe })).forEach(say);
     } catch (e) { say(`走不到：${e.message.split('\n')[0]}`); }
     await p.screenshot({ path: path.join(DIR, `${size}-${name}.png`) });
     await c.close();

@@ -376,6 +376,16 @@ const TESTS = {
         assert.equal((await stored(p)).game.vote.ballots.length, 0, '解除暫停的連點變成投票');
         await sleep(300); await p.press('.vote-btn >> nth=2'); assert.equal((await stored(p)).game.vote.ballots.length, 1, '停一下再點要算票');
       },
+      async 桌面空白處拖不到人() {
+        const p = await start('SPEAK'); await sleep(600);
+        const ghosts = await p.evaluate(() => {
+          const over = (el, x, y) => { const q = el.getBoundingClientRect(); return x >= q.left - 2 && x <= q.right + 2 && y >= q.top - 2 && y <= q.bottom + 2; };
+          let n = 0;
+          for (let y = 0; y < innerHeight; y += 4) for (let x = 0; x < innerWidth; x += 4) { const li = document.elementFromPoint(x, y)?.closest('.seat'); if (li && ![...li.children].some((el) => over(el, x, y))) n += 1; }
+          return n;
+        });
+        assert.equal(ghosts, 0, `有 ${ghosts} 個地方看不到東西，卻拖得到人`);
+      },
       async 女巫連點不會誤用藥() { // 「先不要」換成「救」的那一刻，連點不能按下去
         const p = await open(browser, { sec: 12, game: nightGame('witch', { wolfTarget: 5 }) });
         await go(p); await role(p, '女巫');

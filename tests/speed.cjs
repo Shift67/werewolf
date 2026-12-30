@@ -18,10 +18,11 @@ function inPage(K) {
   };
 }
 
-/** 要在 goto 之前呼叫。 */
+/** 要在 goto 之前呼叫。回傳 CDP 的連線：同一頁開兩條的話，後開的會把前一條的設定蓋掉，要共用。 */
 module.exports = async function speedUp(page, K) {
   await page.addInitScript(inPage, K);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Animation.enable');
   await cdp.send('Animation.setPlaybackRate', { playbackRate: K });
+  return cdp;
 };

@@ -1,7 +1,8 @@
 // 排版檢查：在瀏覽器頁面裡跑，回傳有問題的地方（空陣列就是沒問題）。
 // 檢查：字跑出畫面、被切掉、疊在一起、太小；按鈕太小、被別的東西擋住；應該剛好一頁的畫面卻能捲動。
+// safe：瀏海、圓角、底部橫條佔掉的邊 { top, right, bottom, left }，字和按鈕不能放在那裡。
 
-module.exports = function layoutProblems({ minFont = 10.5 } = {}) {
+module.exports = function layoutProblems({ minFont = 10.5, safe = null } = {}) {
   const bad = [];
   const W = window.innerWidth;
   const H = window.innerHeight;
@@ -95,13 +96,25 @@ module.exports = function layoutProblems({ minFont = 10.5 } = {}) {
     const { scale } = matrix(el);
     const [w, h] = [el.offsetWidth * scale, el.offsetHeight * scale];
     const min = el.matches('.night-seat') ? 64 : 44;
-    if (!el.matches('.name-input, .seat-label') && (w < min - 0.5 || h < min - 0.5)) bad.push(`按鈕太小：${name(el)} ${Math.round(w)}x${Math.round(h)}`);
+    if (!el.matches('.name-input, .seat-tag') && (w < min - 0.5 || h < min - 0.5)) bad.push(`按鈕太小：${name(el)} ${Math.round(w)}x${Math.round(h)}`);
     const r = el.getBoundingClientRect();
     const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
     if (el.disabled || x < 0 || y < 0 || x > W || y > H) continue;
     const at = document.elementFromPoint(x, y);
     // 捲到「開始」那一條底下的不算
-    if (at && !el.contains(at) && !at.closest(BARS) && !(el.matches('.note, .seat-label') && at.closest('.note, .seat'))) bad.push(`按鈕被擋住：${name(el)} 上面是 ${name(at)}`);
+    if (at && !el.contains(at) && !at.closest(BARS) && !(el.matches('.note, .seat-tag') && at.closest('.note, .seat'))) bad.push(`按鈕被擋住：${name(el)} 上面是 ${name(at)}`);
+  }
+
+  if (safe) {
+    const { top = 0, right = 0, bottom = 0, left = 0 } = safe;
+    const got = getComputedStyle(document.documentElement);
+    if (parseFloat(got.getPropertyValue('--safe-b')) !== bottom) bad.push(`沒有套到瀏海的設定（${got.getPropertyValue('--safe-b')}）`);
+    for (const el of new Set([...texts, ...all.filter((x) => x.matches('button, summary, [role="button"], textarea') && visible(x))])) {
+      const r = el.getBoundingClientRect();
+      const scrolls = el.closest(SCROLLS) && !el.closest(BARS);
+      const sides = [['左', left - r.left], ['右', r.right - (W - right)], ...(scrolls ? [] : [['上', top - r.top], ['下', r.bottom - (H - bottom)]])];
+      for (const [side, over] of sides) if (over > 1) bad.push(`碰到${side}邊的瀏海或橫條：${name(el)} ${Math.round(over)}px`);
+    }
   }
 
   if (document.documentElement.scrollWidth > W + 1) {

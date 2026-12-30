@@ -1460,16 +1460,11 @@ html[data-muted] .mute-tag {
   border-radius: 50%;
 }
 
-.seat-label {
+/* 名字的中心放在線的外側、再往外推半個標籤，不會蓋到線和點 */
+.seat-tag {
   position: absolute;
   left: 0;
   top: calc(-1 * var(--R) - var(--L));
-}
-
-/* 名字的中心放在線的外側、再往外推半個標籤，不會蓋到線和點 */
-.seat-tag {
-  position: relative;
-  display: block;
   width: max-content;
   max-width: var(--tag-w, 7.5em);
   padding: 4px 6px;
@@ -1563,7 +1558,7 @@ html[data-muted] .mute-tag {
 }
 
 .seatmap.is-editable .seat-hit,
-.seatmap.is-editable .seat-label {
+.seatmap.is-editable .seat-tag {
   touch-action: none;
   cursor: grab;
 }
@@ -2894,8 +2889,10 @@ html[data-muted] .mute-tag {
   .frame > .stage {
     grid-column: 2;
     grid-row: 1 / -1;
-    padding: 6px 12px;
+    padding: 6px 12px max(6px, var(--safe-b));
   }
+
+  .vote-grid { inset: 6px 12px max(6px, var(--safe-b)); }
 
   .frame > .actions {
     grid-row: 4;
@@ -2952,21 +2949,22 @@ html[data-muted] .mute-tag {
   }
 
   .note {
-    --note-w: min(50vw, calc((var(--vh) - 24px) * 0.75));
+    --note-w: min(50vw, calc((var(--vh) - 12px - max(12px, var(--safe-b))) * 0.75));
   }
 
   .caption-night {
+    left: var(--safe-l);
     right: auto;
-    width: 30%;
+    width: calc(30% - var(--safe-l));
     height: 60%;
   }
 
   .night {
-    inset: 8px var(--safe-r) 8px 30%;
+    inset: 8px var(--safe-r) max(8px, var(--safe-b)) 30%;
   }
 
   .night-board {
-    --size: min(70vw - var(--safe-r), var(--vh) - 28px);
+    --size: min(70vw - var(--safe-r), var(--vh) - 20px - max(8px, var(--safe-b)));
     --seat: 64px;
   }
 
