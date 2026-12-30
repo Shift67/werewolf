@@ -76,9 +76,10 @@ export function mount(root, ctx) {
     class: 'btn',
     onClick: async () => {
       testBtn.disabled = true;
-      await ctx.unlock();
+      const { running } = await ctx.unlock();
       setForced(true); // 就算白天靜音過，試聽也要有聲音
-      await sayLines(['test']);
+      if (running) await sayLines(['test']);
+      else cap.el.textContent = '現在發不出聲音。把這一頁關掉重開，再試一次。';
       setForced(false);
       testBtn.disabled = false;
     },
@@ -170,7 +171,7 @@ export function mount(root, ctx) {
     wolfStep.set(s.wolves, 1, maxWolves(s.count));
     deck.set(s.count, s.wolves);
     names.markDuplicates();
-    seatMap.set({ names: visible().map((n, i) => cleanName(n) || fillEmptyName(visible(), i)), angles: s.angles, faceOut: true });
+    seatMap.set({ names: visible().map((n, i) => cleanName(n) || fillEmptyName(visible(), i)), angles: s.angles });
     rules.setCount(`${s.rules.reveal ? '公開身分' : '不公開身分'} · 發言${s.rules.talk ? ` ${s.rules.talk} 秒` : '不限時'}`);
     const ok = check();
     startBtn.disabled = !ok.ok;

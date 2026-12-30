@@ -354,9 +354,10 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
       return IN_GAME.has(state.screen) && !!state.game;
     },
 
-    /** 繼續：發身分中的話，已經看過的人跳過。 */
+    /** 繼續：發身分中的話，已經看過的人跳過；晚上的話，叫到那個角色之前都不能操作。 */
     resume() {
       if (state.screen === 'DEALING') edit((g) => { g.dealing.index = firstUnseen(g, g.dealing.index); }, false);
+      if (state.screen === 'NIGHT') edit((g) => { g.night.accepting = false; }, false);
     },
 
     abandon() {

@@ -43,6 +43,7 @@ export function mount(root, ctx) {
   function render() {
     if (cleanupLook) { cleanupLook(); cleanupLook = null; }
     root.replaceChildren();
+    ctx.guardTaps(); // 上一頁的連點不能按到這一頁，不然會跳過一個人
     setDark(mode === 'handoff' && game().dealing.index < game().players.length);
     if (mode === 'black') {
       root.append(h('div', { class: 'blackout', 'aria-hidden': 'true' }));
@@ -130,7 +131,7 @@ export function mount(root, ctx) {
       if (ok && root.contains(go)) ctx.actions.startNight();
       else go.disabled = false;
     });
-    const hint = h('p', { class: 'ring-hint' }, '把號碼轉向每個人，不對就拖動名字。都坐好了再按。');
+    const hint = h('p', { class: 'ring-hint' }, '把號碼轉向每個人，不對就拖動名字。坐好了再按。');
     root.append(topbar(ctx, progress(g)), cap.el, table.el, hint, h('div', { class: 'actions actions-row' }, again, go));
     paint();
     sayLines(['ready']);

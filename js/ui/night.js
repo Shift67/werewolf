@@ -14,13 +14,10 @@ import { createCaption } from './caption.js';
 import { createNightRunner, planNight } from '../night.js';
 import { playLine, stopVoice, lineMs, setForced } from '../voice.js';
 import { startAmbient, stopAmbient } from '../audio.js';
-import { NIGHT_SECONDS, HOLD_MS, NIGHT_GAP_DEG } from '../config.js';
+import { NIGHT_SECONDS, HOLD_MS, NIGHT_GAP_DEG, TAP_GUARD_MS } from '../config.js';
 import {
   num, nightPhases, wolfChoices, witchView, seerChoices, isSafeNight, spreadAngles, facing, ROLE_LABEL, WOLF, WITCH, SEER,
 } from '../game.js';
-
-// 中間的按鈕剛換過的這段時間先不算，免得連點直接按到換上來的「確定下毒」
-const SETTLE_MS = 250;
 
 export function mount(root, ctx, state, { from = 'intro' } = {}) {
   const game = () => ctx.store.get().game;
@@ -83,7 +80,7 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
           h('p', { class: 'night-role' }, roleArt(phase), ROLE_LABEL[phase]),
           ...lines.map((t, i) => h('p', { class: i === 0 ? 'night-main' : 'night-sub' }, t)),
           ...actions.map(([label, fn, quiet]) => h('button', {
-            type: 'button', class: `night-btn${quiet ? ' is-quiet' : ''}`, onClick: () => { if (!locked && performance.now() - paintedAt > SETTLE_MS) fn(); },
+            type: 'button', class: `night-btn${quiet ? ' is-quiet' : ''}`, onClick: () => { if (!locked && performance.now() - paintedAt > TAP_GUARD_MS) fn(); }, // 剛換上來的先不算，連點「先不要」才不會變成「救」
           }, label)));
         this.fit();
       },

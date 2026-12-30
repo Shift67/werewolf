@@ -2,6 +2,7 @@
 //
 // 防偷看的硬性規定（不要隨便改）：
 // - 四種身分的卡片在打開前完全一樣：同一個 DOM 結構、同樣的尺寸、文字、紙紋、動畫時間。
+//   外面只寫是誰的（號碼和名字），傳錯人才看得出來。
 // - 打開後的版面也一樣：字級固定，說明都是一行、一樣多字。
 // - 不顯示同伴是誰，狼人晚上自己認。
 // - 四張圖都是黑加藍，不能因為是狼人就用紅色：旁邊的人遠遠瞄到一塊紅，就知道他是狼人。
@@ -10,7 +11,7 @@
 
 import { h } from './dom.js';
 import { roleArt } from './roleart.js';
-import { ROLE_LABEL, ROLE_DESC } from '../game.js';
+import { ROLE_LABEL, ROLE_DESC, num } from '../game.js';
 import { playSound } from '../audio.js';
 
 /**
@@ -26,13 +27,16 @@ export function createNote(ctx, player, onOpen = () => {}) {
       h('p', { class: 'note-sub' }, ROLE_DESC[player.role])));
   const front = h('div', { class: 'note-face note-front' },
     h('span', { class: 'note-crease', 'aria-hidden': 'true' }),
+    h('p', { class: 'note-to' },
+      h('span', { class: 'note-to-num' }, `${num(player.id)} 號`),
+      h('span', { class: 'note-to-name', style: { '--len': String(Math.max(1, Array.from(player.name).length)) } }, player.name)),
     h('p', { class: 'note-hint' }, '按住看身分'));
   const seal = h('div', { class: 'note-seal', 'aria-hidden': 'true' }, '祕');
   const card = h('div', {
     class: 'note',
     role: 'button',
     tabindex: '0',
-    'aria-label': '按住看身分',
+    'aria-label': `${num(player.id)} 號 ${player.name}，按住看身分`,
   }, h('div', { class: 'note-paper paper-grain', 'aria-hidden': 'true' }), front, back, seal);
 
   let active = null; // 目前按住卡片的 pointerId

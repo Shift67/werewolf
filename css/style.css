@@ -126,11 +126,14 @@ button {
   display: none !important;
 }
 
-.sr-only {
+.sr-only,
+.caption.sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
+  min-height: 0;
   margin: -1px;
+  padding: 0;
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
@@ -913,7 +916,7 @@ html[data-muted] .mute-tag {
 .seat-setup {
   position: relative;
   width: 100%;
-  max-width: 480px;
+  max-width: 560px;
   aspect-ratio: 1 / 1;
   margin: 8px auto 0;
 }
@@ -1238,6 +1241,31 @@ html[data-muted] .mute-tag {
   opacity: 0.35;
 }
 
+/* 摺起來的紙條外面寫著是誰的 */
+.note-to {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 63%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-family: var(--font-card);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.note-to-num {
+  font-size: calc(var(--note-w) * 0.17);
+}
+
+.note-to-name {
+  font-size: calc(var(--note-w) * min(0.11, 1.6 / var(--len, 2)));
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
 .note-hint {
   position: absolute;
   left: 0;
@@ -1431,7 +1459,7 @@ html[data-muted] .mute-tag {
   display: block;
   width: max-content;
   max-width: var(--tag-w, 7.5em);
-  padding: 5px 10px;
+  padding: 4px 6px;
   border-radius: 6px;
   background: var(--paper);
   box-shadow: 0 2px 8px rgba(17, 17, 17, 0.14);
@@ -1441,7 +1469,7 @@ html[data-muted] .mute-tag {
   overflow-wrap: anywhere;
   text-align: center;
   text-wrap: balance;
-  transform: translate(-50%, -50%) translateY(calc(-1 * var(--ext, 14px))) rotate(var(--tr, 180deg));
+  transform: translate(-50%, -50%) translateY(calc(-1 * var(--ext, 14px))) rotate(180deg);
 }
 
 /* 語音只念號碼，所以號碼比名字大 */
@@ -1454,6 +1482,15 @@ html[data-muted] .mute-tag {
 
 .seat-name {
   display: block;
+}
+
+.seat-name.is-long {
+  font-size: 0.86em;
+}
+
+.seat-name.is-longer,
+.is-small .seat-name.is-long {
+  font-size: 0.76em;
 }
 
 /* 6 和 9 轉過來會分不清楚，底下加一條線 */
@@ -1497,7 +1534,7 @@ html[data-muted] .mute-tag {
 .seat-stamp {
   position: absolute;
   left: 50%;
-  bottom: -14px;
+  bottom: calc(-1 * var(--stamp, 14px));
   padding: 2px 5px;
   border-width: 1.5px;
   border-radius: 3px;
@@ -1629,7 +1666,7 @@ html[data-muted] .mute-tag {
   justify-content: center;
   width: var(--bw);
   height: var(--bh);
-  padding: 4px 8px;
+  padding: 4px;
   border: 0;
   border-radius: 10px;
   background: var(--paper);
@@ -1706,8 +1743,13 @@ html[data-muted] .mute-tag {
 /* 火焰框：2 票以上才出現，畫在名條後面一圈 */
 .vote-flame {
   position: absolute;
+  display: none;
   overflow: visible;
   pointer-events: none;
+}
+
+.has-flame .vote-flame {
+  display: block;
 }
 
 /* 圈選章：點在哪裡就蓋在哪裡，圓圈裡一個「卜」，顏色跟這一票一樣 */
@@ -1897,7 +1939,7 @@ html[data-muted] .mute-tag {
 
 .out-name {
   font-family: var(--font-card);
-  font-size: clamp(24px, calc(min(70vw, 480px) / var(--len)), 64px);
+  font-size: clamp(24px, calc(min(70vw, 480px) / var(--len)), min(64px, 9vh));
   font-weight: 700;
   line-height: 1.2;
   overflow-wrap: anywhere;
@@ -1909,7 +1951,7 @@ html[data-muted] .mute-tag {
   width: 2.5em;
   height: 2.5em;
   margin-top: clamp(12px, 2.6vh, 24px);
-  font-size: clamp(34px, 7vh, 56px);
+  font-size: clamp(30px, 6.4vh, 56px);
   animation: stamp-drop 220ms cubic-bezier(0.3, 0, 0.3, 1) var(--drop-at, 480ms) both;
   -webkit-mask: url("../img/stamp-mask.png") 0 0 / 100% 100%;
   mask: url("../img/stamp-mask.png") 0 0 / 100% 100%;
@@ -2805,6 +2847,8 @@ html[data-muted] .mute-tag {
 /* 比較矮的直式手機：小座位圖讓位給字 */
 @media (max-height: 640px) {
   .seat-dots { display: none; }
+
+  .ring-hint { padding-top: 0; font-size: 14px; }
 }
 
 /* 手機橫放：左邊放字和按鈕，右邊整塊給主畫面 */
@@ -2899,6 +2943,19 @@ html[data-muted] .mute-tag {
     --size: min(70vw - var(--safe-r), var(--vh) - 28px);
     --seat: 64px;
   }
+
+  /* 左邊的字幕已經說了是誰，中間留給要點的東西 */
+  .night-role { display: none; }
+
+  .night-center { gap: 1px; }
+
+  .night-main { font-size: 21px; }
+
+  .night-btn { min-height: 60px; margin-top: 4px; }
+
+  .night-btn.is-quiet { min-height: 58px; margin-top: 4px; }
+
+  .vote-self { left: 4px; top: -5px; }
 }
 
 /* ---------- 減少動態：全部直接切換，紙條與印章的樣子保留 ---------- */

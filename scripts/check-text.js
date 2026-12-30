@@ -9,7 +9,7 @@ import { SIMPLIFIED_CHARS, MAINLAND_TERMS, EMOJI_RE } from './simplified-chars.j
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
-const SKIP_DIRS = new Set(['fonts', 'icons', 'node_modules', '.git']);
+const SKIP_DIRS = new Set(['fonts', 'icons', 'node_modules', '.git', '.font-build']);
 const SKIP_FILES = new Set(['scripts/simplified-chars.js', 'scripts/check-text.js', 'scripts/check-words.js']);
 const TEXT_EXT = new Set(['.html', '.css', '.js', '.json', '.md', '.txt', '.webmanifest', '.py']);
 

@@ -2,7 +2,7 @@
 // - 點和名字之間一條垂直於圓周的線（從點往外），名字接在線的外側。
 // - 按住點或名字拖動，放哪裡就停哪裡；不會自動推開，疊在一起也照樣顯示。
 // - 拖動時只更新那一個人的角度（requestAnimationFrame 跟手），其他人不動、沒有過渡動畫，不會跳。
-// - 「名字轉向每個人」開啟時，名字轉向坐在那一邊的人，平板不用轉來轉去。
+// - 名字轉向坐在那一邊的人，平板不用轉來轉去。
 // - 每個人是「號碼加名字」，號碼比名字大，因為語音只念號碼。
 // - 角度：0° 是螢幕上方，順時針增加；180° 是螢幕下方。
 
@@ -10,6 +10,9 @@ import { h } from './dom.js';
 import { ROLE_LABEL, WOLF, normAngle, num } from '../game.js';
 
 const TAP_SLOP = 6;
+const R_MIN = 40; // 桌子的半徑至少多少（px）
+const SMALL = 420; // 比這小就算小桌子：手機
+const TAG_MIN = 56; // 名條最窄多少（px），再窄一行放不到四個字
 
 /** 角度（0° 在上方、順時針）→ 相對中心的座標。 */
 function polar(angle, r) {
@@ -18,10 +21,10 @@ function polar(angle, r) {
 }
 
 /** 長名字縮小一點，才不會為了一個人把整張桌子壓小。 */
-function nameScale(name) {
+const longName = (name) => {
   const len = Array.from(name).length;
-  return len <= 5 ? null : len <= 10 ? '0.86em' : '0.76em';
-}
+  return len <= 5 ? '' : len <= 12 ? ' is-long' : ' is-longer';
+};
 
 /** 從中心看某一點的角度。 */
 function angleOf(dx, dy) {
@@ -44,7 +47,7 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
   const list = h('ol', { class: 'seatmap-seats', 'aria-label': label });
   const el = h('div', { class: `seatmap${editable ? ' is-editable' : ''}` }, table, centerSlot, list);
 
-  let data = { names: [], angles: [], current: null, out: [], roles: {}, faceOut: true };
+  let data = { names: [], angles: [], current: null, out: [], roles: {} };
   let seats = [];
   let geo = null;
   const live = []; // 拖動中的角度（還沒放開），放開前以它為準
@@ -53,7 +56,7 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
     seats = data.names.map((name, id) => {
       const tag = h('span', { class: 'seat-tag' },
         h('span', { class: `seat-num${num(id) === 6 || num(id) === 9 ? ' is-marked' : ''}` }, String(num(id))),
-        h('span', { class: 'seat-name', style: { fontSize: nameScale(name) } }, name));
+        h('span', { class: `seat-name${longName(name)}` }, name));
       const labelEl = h('span', { class: 'seat-label' }, tag);
       const hit = h('span', { class: 'seat-hit', 'aria-hidden': 'true' });
       const li = h('li', { class: 'seat', dataset: { id: String(id) } },
@@ -100,19 +103,36 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
     );
   }
 
-  /** 把一個人擺到某個角度：整組轉過去，名字依設定轉向坐的人或保持正的。 */
+  /** 把一個人擺到某個角度：整組轉過去，名字轉向坐在那邊的人。 */
   function place(li, angle) {
-    const tag = li.querySelector('.seat-tag');
-    const w = tag.offsetWidth;
-    const hgt = tag.offsetHeight;
-    const rad = (angle * Math.PI) / 180;
-    const ext = data.faceOut
-      ? hgt / 2 + 2
-      : Math.abs((w / 2) * Math.sin(rad)) + Math.abs((hgt / 2) * Math.cos(rad)) + 2;
     li.style.setProperty('--a', `${angle}deg`);
-    li.style.setProperty('--ext', `${ext}px`);
-    li.style.setProperty('--tr', data.faceOut ? '180deg' : `${-angle}deg`);
+    li.style.setProperty('--ext', `${li.querySelector('.seat-tag').offsetHeight / 2 + 2}px`);
     li.dataset.angle = String(Math.round(angle * 10) / 10);
+  }
+
+  /**
+   * 桌子的半徑。最高的名條要放得進畫面，名條也不能撞到隔壁：長名字會自己換行，
+   * 所以從最寬的開始試，撞到就再窄一點。（假設大家平均坐開，自己拖到一起的不管。）
+   */
+  function fitTable(size, L) {
+    const tags = seats.map((li) => li.querySelector('.seat-tag'));
+    const turn = (2 * Math.PI) / tags.length;
+    const stamp = size >= SMALL ? 14 : 8; // 名條外面留給「出局」章的空間
+    el.style.setProperty('--stamp', `${stamp}px`);
+    el.classList.toggle('is-small', size < SMALL);
+    let r = 0;
+    for (let w = size >= 520 ? 150 : 110; w >= TAG_MIN; w -= 6) {
+      el.style.setProperty('--tag-w', `${w}px`);
+      r = Math.max(R_MIN, size / 2 - L - stamp - Math.max(...tags.map((t) => t.offsetHeight)));
+      const room = (r + L) * Math.sin(turn) - 2;
+      const half = tags.map((t) => t.offsetWidth / 2);
+      const hits = half.some((x, i) => {
+        const y = half[(i + 1) % half.length];
+        return Math.max(x, y) + Math.min(x, y) * Math.cos(turn) > room;
+      });
+      if (!hits) break;
+    }
+    return r;
   }
 
   function layout() {
@@ -120,40 +140,15 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
     const hgt = el.clientHeight;
     if (!w || !hgt || !seats.length) return null;
     const size = Math.min(w, hgt);
-    const wide = size >= 520;
-    el.classList.toggle('is-wide', wide);
-    el.style.setProperty('--seat-font', `${wide ? 18 : 14}px`);
-    const L = Math.round(Math.max(18, Math.min(34, size * 0.045))); // 線的長度
-    // 人多時名字可以用的寬度變窄，長名字多換幾行，才不會跟隔壁疊在一起
-    const room = (2 * Math.PI * (size / 2 - 40)) / seats.length - 8;
-    el.style.setProperty('--tag-w', `${Math.round(Math.min(wide ? 150 : 110, Math.max(48, room)))}px`);
-    // 名字轉向每個人：名字沿著桌緣擺，往外只佔一個名字的高度，桌子大小跟大家坐哪裡無關（拖動後桌子不會變大變小）
-    // 名字都是正的：左右兩邊要讓出整個名字寬，所以逐一算出「這個人的名字剛好碰到畫面邊」的半徑，取最小的
-    let r = Math.min(w, hgt) / 2;
-    if (data.faceOut) {
-      const tagH = Math.max(...seats.map((li) => li.querySelector('.seat-tag').offsetHeight), 20);
-      r = Math.min(w, hgt) / 2 - L - tagH - 14; // 多留一點給蓋在下緣的「出局」章
-    } else seats.forEach((li, id) => {
-      const tag = li.querySelector('.seat-tag');
-      const tw = tag.offsetWidth;
-      const th = tag.offsetHeight;
-      const a = ((live[id] ?? data.angles[id]) * Math.PI) / 180;
-      const sin = Math.abs(Math.sin(a));
-      const cos = Math.abs(Math.cos(a));
-      // 名字中心離桌緣多遠，以及名字在畫面上佔的半寬、半高
-      const ext = data.faceOut ? th / 2 + 2 : (tw / 2) * sin + (th / 2) * cos + 2;
-      const hx = data.faceOut ? (tw / 2) * cos + (th / 2) * sin : tw / 2;
-      const hy = data.faceOut ? (tw / 2) * sin + (th / 2) * cos : th / 2;
-      if (sin > 0.01) r = Math.min(r, (w / 2 - hx - 4) / sin - L - ext);
-      if (cos > 0.01) r = Math.min(r, (hgt / 2 - hy - 4) / cos - L - ext);
-    });
-    const R = Math.max(50, r);
+    el.style.setProperty('--seat-font', `${size >= 520 ? 18 : 14}px`);
+    const L = Math.round(Math.max(size < SMALL ? 12 : 18, Math.min(34, size * 0.045))); // 線的長度
+    const R = fitTable(size, L);
     el.style.setProperty('--R', `${R}px`);
     el.style.setProperty('--L', `${L}px`);
     table.style.width = `${R * 2}px`;
     table.style.height = `${R * 2}px`;
     seats.forEach((li, id) => place(li, live[id] ?? data.angles[id]));
-    geo = { cx: w / 2, cy: hgt / 2, r: R, wide, inner: Math.max(50, R - 16) };
+    geo = { r: R, inner: Math.max(R_MIN - 6, R - (size < SMALL ? 10 : 16)) };
     paintRing();
     return geo;
   }
@@ -183,7 +178,6 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
     const rebuild = !seats.length || next.names.length !== data.names.length
       || next.names.some((n, i) => n !== data.names[i]);
     data = { ...data, ...next, out: next.out || [], roles: next.roles || {} };
-    el.classList.toggle('face-out', !!data.faceOut);
     if (rebuild) build();
     seats.forEach((li, id) => paintSeat(li, id));
     return layout();

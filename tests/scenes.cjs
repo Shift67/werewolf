@@ -1,0 +1,115 @@
+// 測試用的存檔和畫面清單：每個畫面怎麼走到。e2e.cjs 的 shots 會把每個畫面在每種尺寸跑一遍。
+
+const NAMES = ['小明', '阿華', '小美', '大雄', '阿凱', '小芳', '志明', '春嬌', '名字超級無敵長的那個人', '佩佩'];
+const ROLE = { W: 'wolf', S: 'seer', T: 'witch', V: 'villager' };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const even = (n) => Array.from({ length: n }, (_, i) => (180 + (i * 360) / n) % 360);
+
+/** 直接做一個走到某畫面的存檔。roles：W 狼 S 預 T 女 V 民；dead：[id] 或 [id, 怎麼死的, 第幾輪]。 */
+function save(roles, screen, extra = {}) {
+  const { dead = [], names = NAMES, rules = {}, angles, ...rest } = extra;
+  const n = roles.length;
+  const players = [...roles].map((c, id) => ({ id, name: names[id], role: ROLE[c], alive: true, out: null }));
+  for (const d of dead) {
+    const [id, by = 'wolf', round = 1] = [d].flat();
+    Object.assign(players[id], { alive: false, out: { by, round } });
+  }
+  const alive = players.filter((p) => p.alive).map((p) => p.id);
+  return { v: 1, screen, game: {
+    id: 1, players, wolves: players.filter((p) => p.role === 'wolf').length,
+    rules: { reveal: false, safeFirst: false, speed: 'fast', talk: 60, ...rules },
+    angles: angles || even(n), dealing: { index: n, seen: players.map(() => true) }, round: 1, potions: { save: true, poison: true },
+    night: { phase: 'intro', accepting: false, wolfTarget: null, saved: false, poison: null, checked: null },
+    dawn: { dead: [], hasWords: false }, words: { queue: alive.slice(0, 1), pos: 0, next: 'SPEAK' }, speak: { order: alive, pos: 0 },
+    vote: { restrict: null, order: alive, ballots: [] }, tie: { order: alive.slice(0, 2), pos: 0, votes: 2 },
+    verdict: { kind: 'nobody' }, firstDeathDone: true, log: [], dayLog: [], result: { winner: 'good' }, ...rest } };
+}
+
+const SIZES = {
+  se: [375, 547], phone: [390, 664], tall: [430, 740], land: [844, 340], seland: [667, 331],
+  mini: [1133, 670], miniport: [744, 1026], pad: [820, 1092], padland: [1180, 714], split: [507, 1000],
+  pro: [1024, 1292], proland: [1366, 950], desk: [1440, 860], wide: [1920, 970],
+};
+
+const R = 'WSTVVWVVVV';
+const go = (p) => p.click('button:text-is("繼續")');
+const night = (phase, x = {}, extra = {}) => save(extra.roles || R, 'NIGHT', { ...extra, night: { phase, accepting: true, wolfTarget: null, saved: false, poison: null, checked: null, ...x } });
+/** 按「繼續」，等到叫這個角色、眼睛完全睜開。 */
+const wake = async (p, role) => {
+  await go(p);
+  await p.waitForFunction((r) => document.querySelector('.night-role')?.textContent === r && document.querySelector('.lid.is-open'), role, { timeout: 30000 });
+  await sleep(900);
+};
+const seat = (p, n) => p.locator('.night-seat').nth(n - 1).dispatchEvent('pointerdown', { button: 0 });
+const talked = (s) => (p) => p.waitForSelector(`.screen-${s} .actions:not(.is-hidden)`, { timeout: 40000 }).then(() => sleep(400));
+const dealing = (index) => save(R, 'DEALING', { dealing: { index, seen: [...R].map((_, i) => i < index) } });
+const look = (i) => [dealing(i), async (p) => {
+  await go(p); await sleep(600);
+  await p.click('.btn-light');
+  const b = await p.locator('.note').boundingBox();
+  await p.mouse.move(b.x + b.width / 2, b.y + b.height * 0.8); await p.mouse.down(); await sleep(350);
+}];
+const open = async (p) => { await p.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; })); await sleep(200); };
+const pickMenu = (text) => async (p) => { await go(p); await sleep(700); await p.click('.menu-btn'); if (text) await p.click(`.menu-item:has-text("${text}")`); await sleep(400); };
+const LOG = [{ round: 1, wolfTarget: 0, saved: false, poison: null, checked: 5 }, { round: 2, wolfTarget: 8, saved: true, poison: null, checked: 1 }];
+const votes = (list) => list.map((target, i) => ({ voter: i + 1, target }));
+const DAYLOG = [
+  { round: 1, again: false, kind: 'tie', id: null, ballots: votes([5, 5, 3, 3, 1, null, 5, 3, 1]) },
+  { round: 1, again: true, kind: 'out', id: 5, ballots: votes([5, 5, 3, 5, 3, null, 5, 5, 5]) },
+];
+const over = (winner, dead, round = 2) => [save(R, 'RESULT', { dead, round, result: { winner }, log: LOG, dayLog: DAYLOG }), () => sleep(1100)];
+
+// 每個畫面：[存檔, 怎麼走到, 首頁設定]
+const SCENES = {
+  home: [null, () => {}],
+  home4: [null, () => {}, { count: 4 }],
+  home10: [null, () => {}, { count: 10, wolves: 4 }],
+  homeopen: [null, open, { count: 10 }],
+  howto: [null, async (p) => { await p.click('.btn-ghost'); await sleep(400); }],
+  changelog: [null, async (p) => { await p.click('.credit-version'); await sleep(400); }],
+  handoff: [dealing(8), async (p) => { await go(p); await sleep(700); }],
+  note: [dealing(1), async (p) => { await go(p); await sleep(600); await p.click('.btn-light'); await sleep(300); }],
+  'note-wolf': look(0),
+  'note-seer': look(1),
+  'note-witch': look(2),
+  'note-villager': look(3),
+  ready: [save(R, 'DEALING'), async (p) => { await go(p); await sleep(700); }],
+  wolf: [night('wolf'), (p) => wake(p, '狼人')],
+  wolf4: [night('wolf', {}, { roles: 'WSTV' }), (p) => wake(p, '狼人')],
+  'wolf-pick': [night('wolf'), async (p) => { await wake(p, '狼人'); await seat(p, 9); await sleep(100); }],
+  'wolf-safe': [night('wolf', {}, { rules: { safeFirst: true } }), (p) => wake(p, '狼人')],
+  witch: [night('witch', { wolfTarget: 8 }, { dead: [4] }), (p) => wake(p, '女巫')],
+  'witch-pick': [night('witch', { wolfTarget: 8 }, { dead: [4] }), async (p) => { await wake(p, '女巫'); await seat(p, 1); await sleep(100); }],
+  'witch-self': [night('witch', { wolfTarget: 2 }, { round: 2, dead: [4] }), (p) => wake(p, '女巫')],
+  'seer-pick': [night('seer'), async (p) => { await wake(p, '預言家'); await seat(p, 6); await sleep(100); }],
+  'seer-done': [night('seer'), async (p) => { await wake(p, '預言家'); await seat(p, 6); await sleep(350); await p.click('.night-btn'); await sleep(100); }],
+  'nobody-acts': [night('seer', {}, { dead: [1] }), (p) => wake(p, '預言家')],
+  gate: [save(R, 'SPEAK'), () => sleep(200)],
+  'gate-night': [night('witch'), () => sleep(200)],
+  dawn: [save(R, 'DAWN', { dead: [3, [5, 'poison']], dawn: { dead: [3, 5], hasWords: true }, rules: { reveal: true } }), async (p) => { await go(p); await talked('dawn')(p); }],
+  peace: [save(R, 'DAWN'), async (p) => { await go(p); await talked('dawn')(p); }],
+  words: [save(R, 'WORDS', { dead: [2], words: { queue: [2], pos: 0, next: 'NIGHT' } }), async (p) => { await go(p); await sleep(700); }],
+  speak: [save(R, 'SPEAK', { dead: [2, 5], rules: { reveal: true }, speak: { order: [8, 9, 0, 1, 3, 4, 6, 7], pos: 0 } }), async (p) => { await go(p); await p.waitForFunction(() => document.querySelector('.speak-time')?.textContent === '58 秒', null, { timeout: 15000 }); }],
+  speak4: [save('WSTV', 'SPEAK', { rules: { talk: 0 } }), async (p) => { await go(p); await sleep(700); }],
+  tie: [save(R, 'TIEBREAK', { tie: { order: [3, 5], pos: 0, votes: 3 } }), async (p) => { await go(p); await sleep(700); }],
+  vote: [save(R, 'VOTING'), async (p) => {
+    await go(p); await sleep(700);
+    for (const n of [6, 6, 4, 6, 9]) { const b = await p.locator('.vote-btn').nth(n - 1).boundingBox(); await p.mouse.click(b.x + b.width * (0.3 + 0.1 * (n % 4)), b.y + b.height * 0.7); await sleep(120); }
+    await sleep(900);
+  }],
+  vote4: [save('WSTV', 'VOTING'), async (p) => { await go(p); await sleep(700); }],
+  revote: [save(R, 'VOTING', { vote: { restrict: [3, 8], order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], ballots: [] } }), async (p) => { await go(p); await sleep(700); }],
+  verdict: [save(R, 'VERDICT', { dead: [[5, 'vote']], verdict: { kind: 'out', id: 5, votes: 6 }, rules: { reveal: true } }), async (p) => { await go(p); await talked('verdict')(p); }],
+  'verdict-long': [save(R, 'VERDICT', { dead: [[8, 'vote']], verdict: { kind: 'out', id: 8, votes: 6 }, rules: { reveal: true } }), async (p) => { await go(p); await talked('verdict')(p); }],
+  'verdict-none': [save(R, 'VERDICT', { verdict: { kind: 'tie_again' } }), async (p) => { await go(p); await talked('verdict')(p); }],
+  'win-wolf': over('wolf', [1, [2, 'poison'], [8, 'vote'], [4, 'wolf', 2], [6, 'vote', 2]]),
+  'win-good': over('good', [[0, 'both'], [5, 'vote'], [8, 'wolf', 2]]),
+  ended: over('ended', [[0, 'both']], 1),
+  menu: [save(R, 'SPEAK'), pickMenu()],
+  confirm: [save(R, 'SPEAK'), pickMenu('結束這局')],
+  pause: [save(R, 'SPEAK'), pickMenu('暫停')],
+  peek: [save(R, 'SPEAK'), pickMenu('忘記身分')],
+  'peek-name': [save(R, 'SPEAK'), async (p) => { await pickMenu('忘記身分')(p); await p.click('.peek .vote-btn >> nth=8'); await sleep(300); }],
+};
+
+module.exports = { NAMES, SIZES, SCENES, save, night, sleep, go, wake, seat };

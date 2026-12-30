@@ -6,6 +6,8 @@ import { createSeatMap } from './seatmap.js';
 import { num } from '../game.js';
 import { TICK_SECONDS } from '../config.js';
 
+const SMALL = 72; // 中間的圓半徑比這小（px），就不放上面那行小字
+
 /** 一行字大約幾個字寬：數字和空格算半個。 */
 const textEm = (t) => Array.from(t).reduce((sum, c) => sum + (c > '⺀' ? 1 : 0.5), 0) || 1;
 
@@ -31,6 +33,7 @@ export function createTable(players, onMove = null) {
     const lines = len <= 6 ? 1 : len <= 12 ? 2 : 3;
     const mainLen = Array.from(numEl.textContent).length;
     center.style.width = `${Math.round(R * 1.6)}px`;
+    lead.hidden = R < SMALL; // 小手機的桌子太小，只留最重要的
     lead.style.fontSize = `${Math.floor(Math.min(26, Math.max(13, R * 0.14), (R * 1.56) / textEm(lead.textContent)))}px`;
     numEl.style.fontSize = `${Math.round(Math.min(120, R * (mainLen > 6 ? 0.23 : mainLen > 4 ? 0.3 : 0.5)))}px`;
     nameEl.style.fontSize = `${Math.round(Math.min(48, R * 0.24, (R * 1.5) / Math.ceil(len / lines)))}px`;
@@ -46,7 +49,7 @@ export function createTable(players, onMove = null) {
   function set({ angles: a, current = null, out = [], roles = {}, text = {} }) {
     angles = a;
     shown = { angles, current, out, roles, text };
-    map.set({ names: players.map((p) => p.name), angles, current, out, roles, faceOut: true });
+    map.set({ names: players.map((p) => p.name), angles, current, out, roles });
     center.classList.toggle('is-wolf', !!text.wolf);
     lead.textContent = text.lead || '';
     numEl.textContent = text.main ?? (current == null ? '' : `${num(current)} 號`);

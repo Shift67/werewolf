@@ -249,4 +249,46 @@ t('v1.0 的存檔沒有座位和發言秒數，照樣可以接著玩', () => {
   const old = defaultSettings(); delete old.angles; delete old.rules.talk; old.count = 8;
   const now = sanitizeSettings(old); assert.equal(now.rules.talk, 60); assert.equal(now.angles.length, 8);
 });
+t('中斷兩次：重播「天黑」時再中斷，還是從原本的階段接下去', () => {
+  const s = night('WSTVVV'); const x = s.actions;
+  const from = () => planNight(s.get().game, G.nightPhases(s.get().game), NIGHT_SECONDS, lineMs, s.get().game.night.phase);
+  x.nightPhase(WOLF); x.wolfPick(3); x.nightLock(); x.nightPhase(WITCH); x.witchSave(); x.nightLock(); x.nightPhase(SEER);
+  for (let k = 0; k < 3; k++) { // 每次都只播到「天黑」就又被打斷
+    const plan = from();
+    x.resume(); assert.throws(() => x.seerCheck(0), '叫到他之前不能查');
+    plan.filter((e) => e.type === 'phase' && e.at === 0).forEach((e) => x.nightPhase(e.phase));
+    assert.deepEqual(plan.filter((e) => e.type === 'phase').map((e) => e.phase), [SEER]);
+    assert.equal(plan[0].line, 'night', '一定先重播「天黑，請閉眼」');
+    const { phase, wolfTarget, saved } = s.get().game.night; assert.deepEqual([phase, wolfTarget, saved], [SEER, 3, true]);
+  }
+  const w = night('WSTVVV'); w.actions.nightPhase(WOLF); w.actions.wolfPick(4);
+  assert.equal(planNight(w.get().game, G.nightPhases(w.get().game), NIGHT_SECONDS, lineMs, WOLF)[0].phase, 'intro');
+  w.actions.nightPhase(WOLF); assert.equal(w.get().game.night.wolfTarget, null, '狼人階段重來要重選');
+});
+t('狼人可以改回空刀', () => {
+  const s = night('WSTVVV'); s.actions.nightPhase(WOLF); s.actions.wolfPick(3); s.actions.wolfPick(null);
+  assert.equal(s.get().game.night.wolfTarget, null); s.actions.nightLock(); s.actions.finishNight(); assert.deepEqual(s.get().game.dawn.dead, []);
+});
+t('晚上中間的字朝正在行動的人轉', () => {
+  const a = [180, 240, 300, 0, 60, 120]; const near = (x, y) => assert.ok(Math.abs(((x - y + 540) % 360) - 180) < 0.01, `${x} ${y}`);
+  near(G.facing(a, [2]), 300); near(G.facing(a, [2, 3]), 330); near(G.facing(a, [3, 4, 2]), 0);
+  near(G.facing(a, [0, 3]), 180); // 坐正對面會互相抵銷，朝第一個人
+});
+t('結果頁：每晚結果、每張票投給誰', () => {
+  const s = night('WSTVVVVV'); run(s, { wolf: 3, poison: 1 }); toVote(s); vote(s, [4, 4, 5, 5, null, null]); while (s.get().screen === 'TIEBREAK') { s.actions.tieNext(); if (s.get().game.tie.pos === 1) s.actions.tieDone(); }
+  vote(s, [5, 5, 4, 5, null, 5]); const g = s.get().game; const [a, b] = g.dayLog.map(G.dayStory);
+  assert.equal(G.nightResult(g.log[0]), '2 號、4 號出局'); assert.equal(G.nightResult({ wolfTarget: 3, saved: true, poison: null }), '平安夜');
+  assert.deepEqual([a.title, a.end, b.title, b.end], ['投票', '平票，再投一次', '重新投票', '6 號出局']);
+  assert.deepEqual(a.lines.map((x) => x[0]), ['5 號 2 票', '6 號 2 票', '棄票 2 票']);
+  assert.deepEqual(b.lines, [['6 號 4 票', b.lines[0][1]], ['5 號 1 票', b.lines[1][1]], ['棄票 1 票', b.lines[2][1]]]);
+  assert.deepEqual(g.dayLog[1].ballots.map((x) => x.target), [5, 5, 4, 5, null, 5]);
+});
+t('紙條：四種身分的說明一樣長，版面才不會洩漏；投票沒有紅色', () => {
+  assert.deepEqual(Object.values(G.ROLE_DESC).map((x) => Array.from(x).length), [11, 11, 11, 11]);
+  for (const c of G.VOTE_COLORS) { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); assert.ok(!(r > 180 && g < 70 && b < 80), c); }
+});
+t('v1.2 的存檔沒有投票經過，照樣可以接著玩、結果頁也打得開', () => {
+  const s = night('WSTVVV'); run(s, { wolf: 3 }); const st = JSON.parse(JSON.stringify(s.get())); delete st.game.dayLog; delete st.game.log;
+  const ok = sanitizeState(st); assert.equal(ok.screen, 'DAWN'); assert.deepEqual([ok.game.dayLog, ok.game.log], [[], []]);
+});
 console.log(`${n} 項全部通過`);

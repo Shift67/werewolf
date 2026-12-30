@@ -6,7 +6,7 @@ import { cleanName } from './game.js';
 import { initAudio, wakeAudio, warmTap, playSound, setInterruptHandler, setSoundMuted, getContext } from './audio.js';
 import { loadVoice, unlockVoice, stopVoice, setMuted } from './voice.js';
 import { installGuards, keepAwake, primeAwake } from './device.js';
-import { TAP_GUARD_MS } from './config.js';
+import { TAP_GUARD_MS, RESULT_GUARD_MS } from './config.js';
 import { h, confirm, setStage } from './ui/dom.js';
 import { openMenu, closeMenu } from './ui/menu.js';
 import { closeHowto } from './ui/howto.js';
@@ -51,6 +51,7 @@ let gateBroken = false; // 按了「繼續」、還在準備時又被打斷
 let lastScreen = null;
 let turnKey = ''; // 現在是哪個畫面、輪到第幾位
 let turnAt = -1e9; // 什麼時候換的，用來擋連點
+let blockedAt = -1e9; // 上一次擋掉的點擊
 
 // 所有動作都包一層：萬一有例外，畫面重畫一次，不讓 app 卡死。
 // 不印錯誤內容，避免 console 洩漏晚上的事。
@@ -101,6 +102,8 @@ const ctx = {
   /** 在點擊當下呼叫：解鎖聲音，回傳 { running, ready }。 */
   unlock: () => { primeAwake(); return unlockVoice(); },
   interrupt,
+  /** 剛換了一頁：接下來這一小段時間，底部按鈕先不算。 */
+  guardTaps: () => { turnAt = performance.now(); },
   takePrevious: () => { const el = previous; previous = null; return el; },
 
   /** 首頁按「開始」。 */
@@ -222,11 +225,20 @@ function registerServiceWorker() {
   });
 }
 
-/** 剛換畫面或換下一位時，底部按鈕先不算，連點才不會多按一次。 */
+/**
+ * 剛換畫面、換下一位、或剛關掉一個視窗時，底部按鈕先不算：
+ * 不然連點的第二下會按到底下的「下一位」，跳過一個人。
+ */
 function installTapGuard() {
   document.addEventListener('click', (e) => {
-    if (gate || performance.now() - turnAt > TAP_GUARD_MS) return;
-    if (!(e.target instanceof Element) || !e.target.closest('#app .actions, #app .result-actions, #app .start-bar')) return;
+    if (!(e.target instanceof Element)) return;
+    const now = performance.now();
+    const hold = lastScreen === 'RESULT' ? RESULT_GUARD_MS : TAP_GUARD_MS;
+    // 還在連點的話多擋一下，但最多兩倍，不會讓人覺得按鈕壞了
+    const soon = now - turnAt <= hold || (now - blockedAt <= TAP_GUARD_MS && now - turnAt <= hold * 2);
+    if (e.target.closest('.overlay, .sheet, .peek, .pause')) turnAt = now;
+    if (gate || !soon || !e.target.closest('#app .actions, #app .result-actions, #app .start-bar, .peek .actions')) return;
+    blockedAt = now;
     e.preventDefault();
     e.stopImmediatePropagation();
   }, true);

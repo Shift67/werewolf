@@ -4,6 +4,7 @@
 // 螢幕不變暗的做法：
 //   1. 有 Wake Lock 就用它。
 //   2. 沒有，或是 18.4 以前的 iPadOS 從主畫面打開（那時的 Wake Lock 沒有作用）：循環播一段無聲影片，效果一樣。
+//      Wake Lock 被裝置拒絕（例如省電模式）也改用影片。
 //   3. 兩個都不行，staysAwake() 會是 false，天黑前的畫面會提醒大家去改「自動鎖定」。
 
 import { AWAKE_VIDEO } from './awake-video.js';
@@ -11,6 +12,7 @@ import { AWAKE_VIDEO } from './awake-video.js';
 let wakeSentinel = null;
 let wantAwake = false;
 let requesting = false;
+let refused = false; // 有 Wake Lock，但裝置不給
 let video = null;
 
 const hasLock = () => 'wakeLock' in navigator
@@ -30,12 +32,18 @@ async function acquireWakeLock() {
   } catch {
     requesting = false;
     wakeSentinel = null;
+    if (!wantAwake || document.visibilityState !== 'visible') return;
+    refused = true;
+    playVideo();
   }
 }
 
 /** 在使用者手勢裡呼叫：沒有 Wake Lock 的裝置要先在這裡把影片播起來。 */
 export function primeAwake() {
-  if (hasLock()) return;
+  if (!hasLock() || refused) playVideo();
+}
+
+function playVideo() {
   try {
     if (!video) {
       video = document.createElement('video');

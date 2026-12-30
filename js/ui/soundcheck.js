@@ -2,7 +2,7 @@
 
 import { h, choose } from './dom.js';
 import { getContext } from '../audio.js';
-import { voiceProgress, voiceReady } from '../voice.js';
+import { loadVoice, voiceProgress, voiceReady } from '../voice.js';
 
 /** 要在使用者點擊時呼叫。回傳 true 是可以天黑，false 是先不要（被打斷）。 */
 export async function ensureSound(ctx) {
@@ -35,6 +35,7 @@ function ask({ running }) {
     ],
     onOpen(close) {
       timer = setInterval(() => {
+        if (!voiceReady()) loadVoice(); // 網路回來了就自己補下載，不用一直按
         paint();
         if (running && voiceReady() && getContext()?.state === 'running') close('ready');
       }, 300);

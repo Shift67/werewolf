@@ -1,34 +1,30 @@
 // 端對端測試（真的瀏覽器）。先開伺服器：python3 -m http.server 8765
-// 用法：node tests/e2e.cjs <play|shots|secret|resume|day|offline|bugs> [網址] [截圖資料夾]
-//   play    縮短秒數，用畫面真的玩完整局（含公開身分）
-//   shots   四種尺寸各畫面截圖，檢查有沒有文字被切掉
-//   secret  保密測試：三種情況的語音順序一樣、總長度相差不超過 0.2 秒
-//   day     發言計時、拖動座位、忘記身分、每晚紀錄
-//   offline 裝好之後斷網，還能打開並念出語音；別的遊戲的快取不能被刪
+// 用法：node tests/e2e.cjs <名稱|all> [網址]
+//   secret  保密：馬上做完、沒操作、已出局，語音順序一樣、時間相差不超過 0.2 秒（用真的秒數，要單獨跑）
+//   note    四種身分的紙條：打開前一模一樣，打開後位置一樣、沒有紅色
+//   resume  每個晚上階段重新整理、切到背景、長按暫停，都只剩「繼續」
+//   day     發言計時、忘記身分、拖動座位、每晚紀錄
+//   sound   沒聲音、語音沒載到會先停下來；從背景回來聲音會接上；晚上點螢幕沒有聲音
+//   home    首頁：人數、狼人、牌、名字、試聽、玩法說明
 //   bugs    修過的問題：選單卡死、連點跳過人、發身分後忘記身分
-//   resume  每個晚上階段重新整理、切到背景，都只剩「繼續」
+//   offline 裝好之後斷網，還能打開並念出語音；別的遊戲的快取不能被刪
+// 整局流程在 robot.cjs，每個畫面的排版在 shots.cjs。
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+const { SIZES, save, sleep, go } = require('./scenes.cjs');
 
-const MODE = process.argv[2] || 'play';
+const MODE = process.argv[2] || 'all';
 const BASE = process.argv[3] || 'http://127.0.0.1:8765/';
-const SHOTS = process.argv[4] || path.join(__dirname, 'screenshots');
-fs.mkdirSync(SHOTS, { recursive: true });
-const NAMES = ['小明', '阿華', '小美', '大雄', '阿凱', '小芳', '志明', '春嬌', '名字超級無敵長的那個人', '佩佩'];
-const SIZES = { phone: [390, 844], land: [1024, 768], port: [768, 1024], desk: [1440, 900] };
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const stored = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('werewolf.state')));
 
-/** sec：把晚上秒數縮短（用來跑流程）；不給就是真的秒數。 */
-async function open(browser, { size = 'land', sec = null, game = null } = {}) {
+/** sec：把晚上秒數縮短；不給就是真的秒數。mute：從一開始就假裝裝置發不出聲音。 */
+async function open(browser, { size = 'pad', sec = null, game = null, settings = null, mute = false, route = null } = {}) {
   const [width, height] = SIZES[size];
   const c = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'block' });
   const p = await c.newPage();
-  const errors = [];
-  p.on('console', (m) => { if (!m.text().includes('blocked by Playwright') && !(process.env.SKIP_VOICE && /404/.test(m.text()))) errors.push(`${m.type()}: ${m.text()}`); });
-  p.on('pageerror', (e) => errors.push(String(e)));
-  p.on('response', (r) => { if (r.status() >= 400 && !(process.env.SKIP_VOICE && r.url().includes('/audio/'))) errors.push(`${r.status()} ${r.url()}`); });
+  p.errors = [];
+  p.on('console', (m) => { if (!/blocked by Playwright|Failed to load resource/.test(m.text())) p.errors.push(`${m.type()}: ${m.text()}`); });
+  p.on('pageerror', (e) => p.errors.push(String(e)));
   if (sec) {
     await p.route('**/js/config.js', async (r) => {
       const res = await r.fetch();
@@ -37,319 +33,343 @@ async function open(browser, { size = 'land', sec = null, game = null } = {}) {
       await r.fulfill({ response: res, body });
     });
   }
-  // 記錄每一句字幕是什麼時候出現的，以及每次真的送出聲音
-  await p.addInitScript(() => {
-    window.__say = []; window.__played = 0; window.__sfx = 0;
+  if (route) await route(p);
+  await p.addInitScript(([g, s, m]) => {
+    if (g && !sessionStorage.x) { sessionStorage.x = 1; localStorage.setItem('werewolf.state', JSON.stringify(g)); }
+    if (s && !localStorage.getItem('werewolf.settings')) localStorage.setItem('werewolf.settings', JSON.stringify(s));
+    // 記下每一句字幕出現的時間、送出幾次主持人的聲音、幾次音效
+    window.__say = []; window.__voice = 0; window.__sfx = 0;
+    let last = '';
     new MutationObserver(() => {
-      const t = document.querySelector('.caption-night')?.textContent || '';
-      if (t !== window.__last) { window.__last = t; window.__say.push([Math.round(performance.now()), t]); }
+      const t = document.querySelector('.caption')?.textContent || '';
+      if (t !== last) { last = t; if (t) window.__say.push([Math.round(performance.now()), t]); }
     }).observe(document, { subtree: true, childList: true, characterData: true });
-    const start = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function f(...a) { if (this.buffer.duration > 0.3) window.__played += 1; return start.apply(this, a); };
+    const { start } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function f(...a) { const d = this.buffer.duration; if (d > 0.3 && !this.loop) window.__voice += 1; else if (d > 0.001 && !this.loop) window.__sfx += 1; return start.apply(this, a); };
     const osc = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function f(...a) { window.__sfx += 1; return osc.apply(this, a); };
-  });
-  if (game) await p.addInitScript((g) => { if (!localStorage.getItem('werewolf.state')) localStorage.setItem('werewolf.state', JSON.stringify(g)); }, game);
+    // 假裝切到背景、假裝裝置發不出聲音
+    let hidden = false;
+    Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+    window.__hide = (v) => { hidden = v; document.dispatchEvent(new Event('visibilitychange')); };
+    window.__mute = m;
+    const { get } = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'state');
+    Object.defineProperty(BaseAudioContext.prototype, 'state', { get() { return window.__mute && !(this instanceof OfflineAudioContext) ? 'suspended' : get.call(this); } });
+    const { resume } = AudioContext.prototype;
+    AudioContext.prototype.resume = function f() { return window.__mute ? new Promise(() => {}) : resume.call(this); };
+  }, [game, settings, mute]);
   await p.goto(BASE);
-  p.errors = errors;
-  p.state = () => p.evaluate(() => JSON.parse(localStorage.getItem('werewolf.state')));
-  p.shot = (name) => p.screenshot({ path: path.join(SHOTS, `${size}-${name}.png`) });
+  const cdp = await c.newCDPSession(p);
+  /** 用手指從 (x, y) 按下、經過幾個點、放開。hold：按住多久才放。 */
+  p.finger = async (points, hold = 0) => {
+    const at = (type, q) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: q ? [{ x: q[0], y: q[1] }] : [] });
+    await at('touchStart', points[0]);
+    for (const q of points.slice(1)) await at('touchMove', q);
+    if (hold) await sleep(hold);
+    return () => at('touchEnd');
+  };
+  p.mid = async (sel) => { const b = await p.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  p.press = async (sel) => (await p.finger([await p.mid(sel)]))();
   return p;
 }
+const at = (p, screen, ms = 40000) => p.waitForFunction((s) => JSON.parse(localStorage.getItem('werewolf.state')).screen === s, screen, { timeout: ms });
+const role = (p, r) => p.waitForFunction((x) => document.querySelector('.night-role')?.textContent === x && document.querySelector('.lid.is-open'), r, { timeout: 60000 });
+const nightGame = (phase, x = {}, extra = {}) => save('WSTVVVVV', 'NIGHT', { ...extra, night: { phase, accepting: true, wolfTarget: null, saved: false, poison: null, checked: null, ...x } });
 
-/** 直接做一個走到某畫面的存檔。roles：W 狼 S 預 T 女 V 民 */
-function save(roles, screen, extra = {}) {
-  const map = { W: 'wolf', S: 'seer', T: 'witch', V: 'villager' };
-  const { dead = [], ...rest } = extra;
-  const players = [...roles].map((c, id) => ({ id, name: NAMES[id], role: map[c], alive: !dead.includes(id), out: dead.includes(id) ? { by: 'wolf', round: 1 } : null }));
-  const alive = players.filter((x) => x.alive).map((x) => x.id);
-  return { v: 1, screen, game: {
-    id: 1, players, wolves: 1, rules: { reveal: false, safeFirst: false, speed: 'fast', talk: 60 }, angles: players.map((_, i) => (180 + (i * 360) / players.length) % 360),
-    dealing: { index: players.length, seen: players.map(() => true) }, round: 2, potions: { save: true, poison: true },
-    night: { phase: 'intro', accepting: false, wolfTarget: null, saved: false, poison: null, checked: null },
-    dawn: { dead: [], hasWords: false }, words: { queue: alive.slice(0, 1), pos: 0, next: 'SPEAK' }, speak: { order: alive, pos: 0 },
-    vote: { restrict: null, order: alive, ballots: [] }, tie: { order: alive.slice(0, 2), pos: 0, votes: 2 },
-    verdict: { kind: 'nobody' }, firstDeathDone: true, log: [], result: { winner: 'good' }, ...rest } };
-}
-
-/** 有沒有文字被切掉或跑出畫面。 */
-const clipped = (p) => p.evaluate(() => {
-  const bad = [];
-  const W = innerWidth; const H = innerHeight;
-  const fixed = !!document.querySelector('.lid, .night, .describe');
-  for (const el of document.querySelectorAll('#app *')) {
-    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
-    if (el.closest('.sr-only, [hidden], .overlay')) continue;
-    const cs = getComputedStyle(el);
-    if (cs.visibility === 'hidden') continue;
-    const r = el.getBoundingClientRect();
-    if (!r.width) continue;
-    if (r.left < -1 || r.right > W + 1 || (fixed && (r.top < -1 || r.bottom > H + 1))) bad.push(`跑出畫面：${el.textContent}（${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}）`);
-    if (el.scrollWidth > el.clientWidth + 2 && cs.display !== 'inline' && cs.overflow === 'hidden') bad.push(`被切掉：${el.textContent}`);
-  }
-  for (const b of document.querySelectorAll('button')) {
-    const r = b.getBoundingClientRect();
-    if (r.width && getComputedStyle(b).visibility !== 'hidden' && (r.width < 43.5 || r.height < 43.5)) bad.push(`按鈕太小：${b.textContent} ${r.width}x${r.height}`);
-  }
-  if (document.documentElement.scrollWidth > W) bad.push('畫面可以左右捲');
-  return bad;
-});
-
-async function play(browser) {
-  const p = await open(browser, { sec: 6 });
-  await p.click('summary:has-text("規則")');
-  await p.click('.toggle-row >> nth=0'); // 公開身分
-  await p.click('text=試聽主持人');
-  await p.waitForFunction(() => document.querySelector('.caption-test').textContent.includes('我是主持人'), null, { timeout: 15000 });
-  await p.waitForSelector('button:has-text("試聽主持人"):enabled', { timeout: 15000 });
-  assert.ok(await p.evaluate(() => window.__played) >= 1, '試聽真的有送出聲音');
-  await p.click('.start-bar .btn');
-  await p.waitForSelector('.btn-light'); await sleep(500); // 剛換畫面時按鈕不算
-  for (let i = 0; i < 6; i++) {
-    await p.click('.btn-light');
-    assert.ok(await p.locator('.pass-wrap').evaluate((e) => getComputedStyle(e).visibility === 'hidden'));
-    const b = await p.locator('.note').boundingBox();
-    await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-    await p.mouse.down();
-    assert.ok(await p.locator('.note.open').count());
-    await p.mouse.up();
-    assert.equal(await p.locator('.note.open').count(), 0);
-    await p.click('.pass-wrap .btn');
-  }
-  await p.click('text=開始天黑');
-  const role = async (r) => (await p.state()).game.players.find((x) => x.role === r && x.alive)?.id;
-  const seat = (id) => p.click(`.night-seat >> nth=${id}`);
-  const phase = (w, ms = 20000) => p.waitForFunction((x) => { const s = JSON.parse(localStorage.getItem('werewolf.state')); return s.screen === 'NIGHT' && s.game.night.phase === x && document.querySelector('.night-seat'); }, w, { timeout: ms });
-  let night = 0; let guard = 0; const seen = new Set();
-  while (guard++ < 200) {
-    const { screen, game } = await p.state();
-    seen.add(screen);
-    if (screen === 'RESULT') break;
-    if (screen === 'NIGHT') {
-      night += 1;
-      const wolf = await role('wolf'); const witch = await role('witch'); const seer = await role('seer');
-      const sfx = await p.evaluate(() => window.__sfx);
-      await phase('wolf');
-      const target = game.players.find((x) => x.alive && x.role === 'villager')?.id ?? game.players.find((x) => x.alive && x.role !== 'wolf').id;
-      await seat(target);
-      if (witch != null) { await phase('witch'); if (night === 1) await p.click(`text=救 ${target + 1} 號`); }
-      if (seer != null) {
-        await phase('seer'); await seat(wolf); await p.click('text=查驗');
-        assert.equal(await p.textContent('.night-main'), `${wolf + 1} 號是狼人`);
-      }
-      assert.equal(await p.evaluate(() => window.__sfx), sfx, '晚上點螢幕不能有音效');
-      await p.waitForFunction(() => JSON.parse(localStorage.getItem('werewolf.state')).screen !== 'NIGHT', null, { timeout: 30000 });
-    } else if (screen === 'VOTING') {
-      const v = game.vote; const wolf = await role('wolf');
-      const villager = game.players.find((x) => x.alive && x.role !== 'wolf').id;
-      const btn = (id) => p.locator('.vote-btn').nth((v.restrict || game.players.filter((x) => x.alive).map((x) => x.id)).indexOf(id));
-      const tap = (id) => btn(id).dispatchEvent('pointerdown', { pointerType: 'touch', clientX: 300, clientY: 400 });
-      const count = v.order.length;
-      await sleep(500);
-      if (night === 1) { // 第一天：連點一個好人出局，順便測收回和棄票
-        await p.click('text=棄票'); await p.click('text=收回上一票');
-        for (let i = 0; i < count; i++) await tap(villager);
-      } else if (night === 2 && !v.restrict) { // 第二天：平票再全部棄票
-        for (let i = 0; i < count; i++) { if (i < 2) await tap(wolf); else if (i < 4) await tap(villager); else await p.click('text=棄票'); }
-      } else if (night === 2) for (let i = 0; i < count; i++) await p.click('.actions .btn >> nth=1');
-      else for (let i = 0; i < count; i++) await tap(wolf);
-      await p.waitForFunction(() => JSON.parse(localStorage.getItem('werewolf.state')).screen !== 'VOTING', null, { timeout: 8000 });
-    } else {
-      await p.locator('.actions .btn-primary').click({ timeout: 25000 });
-      await sleep(60);
-    }
-  }
-  assert.ok(night >= 2 && ['DAWN', 'WORDS', 'SPEAK', 'VOTING', 'VERDICT', 'RESULT'].every((x) => seen.has(x)), [...seen].join());
-  await p.waitForSelector('.result-title'); await sleep(500);
-  await p.click('text=回設定'); await p.waitForSelector('.setup');
-  await p.click('.credit-version'); await p.waitForSelector('.changelog');
-  assert.deepEqual(p.errors, []);
-  console.log(`  通過  整局玩完（${night} 晚，經過 ${[...seen].join('、')}），console 沒有任何輸出`);
-}
-
-async function shots(browser) {
-  const R = 'WSTVVWVVVV';
-  const list = [
-    ['1-home', null, async (p) => { }],
-    ['2-rules', null, async (p) => { await p.click('summary:has-text("規則")'); }],
-    ['3-handoff', save(R, 'DEALING', { dealing: { index: 8, seen: R.split('').map((_, i) => i < 8) } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.handoff-num'); await sleep(600); }],
-    ['4-note', save(R, 'DEALING', { dealing: { index: 1, seen: R.split('').map((_, i) => i < 1) } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.btn-light'); await sleep(500); await p.click('.btn-light'); await p.locator('.note').hover(); await p.mouse.down(); await sleep(300); }],
-    ['5-witch', save(R, 'NIGHT', { dead: [4], night: { phase: 'witch', accepting: true, wolfTarget: 8, saved: false, poison: null, checked: null } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.night-btn', { timeout: 15000 }); await sleep(900); }],
-    ['6-poison', save(R, 'NIGHT', { dead: [4], night: { phase: 'witch', accepting: true, wolfTarget: 8, saved: false, poison: null, checked: null } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.night-btn', { timeout: 15000 }); await p.click('.night-seat >> nth=5'); await sleep(900); }],
-    ['7-dawn', save(R, 'DAWN', { dead: [2, 8], dawn: { dead: [2, 8], hasWords: true } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.screen-dawn .actions:not(.is-hidden)', { timeout: 20000 }); }],
-    ['8-speak', save(R, 'SPEAK', { dead: [2], speak: { order: [8, 9, 0, 1, 3, 4, 5, 6, 7], pos: 0 } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.screen-speak'); await sleep(700); }],
-    ['9-vote', save(R, 'VOTING', { vote: { restrict: null, order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], ballots: [[3, '#FF6A00'], [3, '#FF2E88'], [3, '#8B3DFF'], [8, '#00B8D9'], [null]].map(([target, color], voter) => ({ voter, target, color, at: [0.3 + voter * 0.15, 0.6] })) } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.vote-stamp'); await sleep(700); }],
-    ['A-verdict', save(R, 'VERDICT', { dead: [8], verdict: { kind: 'out', id: 8, votes: 6 }, rules: { reveal: true, safeFirst: false, speed: 'fast' } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.screen-verdict .actions:not(.is-hidden)', { timeout: 15000 }); }],
-    ['B-result', { ...save(R, 'RESULT', { dead: [0, 5, 8] }) }, async (p) => { await sleep(900); }],
-    ['C-story', save(R, 'RESULT', { dead: [0, 5, 8], log: [{ round: 1, wolfTarget: 8, saved: true, poison: null, checked: 0 }, { round: 2, wolfTarget: 0, saved: false, poison: 5, checked: 3 }] }), async (p) => { await p.locator('.story').scrollIntoViewIfNeeded(); await p.evaluate(() => scrollTo(0, 1e5)); await sleep(900); }],
-    ['D-seats', null, async (p) => { await p.click('summary:has-text("座位")'); await p.locator('.seat-setup').scrollIntoViewIfNeeded(); await sleep(500); }],
-    ['E-peek', save(R, 'SPEAK'), async (p) => { await p.click('button:text-is("繼續")'); await p.click('.menu-btn'); await p.click('text=忘記身分'); await sleep(400); }],
-  ];
-  const jobs = Object.keys(SIZES).map(async (size) => {
-    const out = [];
-    for (const [name, game, go] of list) {
-      const p = await open(browser, { size, game });
-      if (!game) await p.evaluate((names) => { localStorage.setItem('werewolf.settings', JSON.stringify({ count: 10, names })); }, NAMES).then(() => p.reload());
-      await p.evaluate(() => document.fonts.ready); await sleep(200);
+const TESTS = {
+  async secret(browser) {
+    const run = async (kind) => {
+      const p = await open(browser, { game: nightGame('intro', {}, { dead: kind === '已經出局' ? [1, 2] : [] }) });
       await go(p);
-      await p.shot(name);
-      for (const b of [...await clipped(p), ...p.errors]) out.push(`${size} ${name}：${b}`);
-      await p.context().close();
-    }
-    return out;
-  });
-  const bad = (await Promise.all(jobs)).flat();
-  bad.forEach((b) => console.log('  -', b));
-  assert.equal(bad.length, 0);
-  console.log(`  通過  ${list.length} 個畫面 × 4 種尺寸，沒有文字被切掉、按鈕都夠大`);
-}
-
-async function secret(browser) {
-  const R = 'WSTVVVVV';
-  const run = async (kind) => {
-    const p = await open(browser, { game: save(R, 'NIGHT', { dead: kind === '出局' ? [1, 2] : [] }) });
-    await p.click('button:text-is("繼續")');
-    if (kind === '馬上做完') {
-      await p.waitForSelector('.night-seat', { timeout: 20000 }); await p.click('.night-seat >> nth=3');
-      await p.waitForSelector('.night-btn:has-text("救")', { timeout: 40000 }); await p.click('.night-btn');
-      await p.waitForFunction(() => JSON.parse(localStorage.getItem('werewolf.state')).game.night.phase === 'seer', null, { timeout: 40000 });
-      await p.click('.night-seat >> nth=0'); await p.click('text=查驗');
-    }
-    await p.waitForFunction(() => JSON.parse(localStorage.getItem('werewolf.state')).screen !== 'NIGHT', null, { timeout: 90000 });
-    const say = (await p.evaluate(() => window.__say)).filter(([, t]) => t);
-    assert.deepEqual(p.errors, []); assert.equal(await p.title(), '狼人殺'); assert.equal(p.url(), BASE);
-    return { kind, lines: say.map((x) => x[1]), at: say.map((x) => x[0] - say[0][0]) };
-  };
-  const [a, b, c] = await Promise.all(['馬上做完', '沒有操作', '出局'].map(run));
-  assert.equal(a.lines.length, 10);
-  for (const x of [b, c]) {
-    assert.deepEqual(x.lines, a.lines);
-    const diff = Math.max(...x.at.map((t, i) => Math.abs(t - a.at[i])));
-    console.log(`  馬上做完 對 ${x.kind}：每一句的時間最多差 ${diff} 毫秒`);
-    assert.ok(diff <= 200);
-  }
-  console.log('  通過  保密：語音順序一樣，時間相差不超過 0.2 秒');
-}
-
-async function resume(browser) {
-  const one = async (phase, how) => {
-    const used = { wolf: {}, witch: { saved: true }, seer: { checked: 0 }, intro: {} }[phase];
-    const g = save('WSTVVVVV', 'NIGHT', { night: { phase, accepting: true, wolfTarget: phase === 'wolf' || phase === 'intro' ? null : 3, saved: false, poison: null, checked: null, ...used } });
-    if (used.saved) g.game.potions.save = false;
-    const p = await open(browser, { sec: 8, game: g });
-    const onlyContinue = async () => {
-      assert.equal((await p.evaluate(() => document.getElementById('app').innerText)).trim(), '繼續');
-      assert.equal(await p.locator('.night-seat, .lid, .caption').count(), 0);
-      assert.equal(await p.title(), '狼人殺');
+      if (kind === '馬上做完') {
+        await role(p, '狼人'); await p.press('.night-seat >> nth=3');
+        await role(p, '女巫'); await sleep(500); await p.press('.night-btn');
+        await role(p, '預言家'); await p.press('.night-seat >> nth=0'); await sleep(500); await p.press('.night-btn');
+      } else if (kind === '一直亂點') {
+        const end = Date.now() + 70000;
+        while (Date.now() < end && (await stored(p)).screen === 'NIGHT') { await p.finger([[100 + Math.random() * 620, 200 + Math.random() * 700]]).then((up) => up()); await sleep(150); }
+      }
+      await at(p, 'DAWN', 100000);
+      const say = (await p.evaluate(() => window.__say)).filter((x) => !/天亮/.test(x[1]));
+      assert.deepEqual(p.errors, []); assert.equal(await p.title(), '狼人殺'); assert.equal(p.url(), BASE);
+      const sfx = await p.evaluate(() => window.__sfx);
+      return { kind, sfx, lines: say.map((x) => x[1]), at: say.map((x) => x[0] - say[0][0]) };
     };
-    await onlyContinue(); await p.click('button:text-is("繼續")');
-    await p.waitForSelector(phase === 'intro' ? '.caption-night' : '.night-seat', { timeout: 20000 });
-    if (phase === 'witch') assert.equal(await p.textContent('.night-main'), '已經用了解藥');
-    if (phase === 'seer') assert.equal(await p.textContent('.night-main'), '1 號是狼人');
-    if (how === '重新整理') await p.reload();
-    else if (how === '長按暫停') { await p.hover('.night-pause'); await p.mouse.down(); await sleep(400); assert.ok(await p.locator('.night').count()); await sleep(800); await p.mouse.up(); }
-    else await p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__vis || 'visible' }); window.__vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange')); });
-    await onlyContinue();
-    const s = await p.state();
-    assert.equal(s.game.night.phase, phase); assert.equal(s.game.night.saved, !!used.saved); assert.equal(s.game.night.checked, used.checked ?? null);
-    await p.evaluate(() => { window.__vis = 'visible'; });
-    await p.click('button:text-is("繼續")');
-    if (phase !== 'intro') await p.waitForSelector('.night-seat', { timeout: 20000 });
-    assert.deepEqual(p.errors, []);
-    await p.context().close();
-  };
-  const cases = ['intro', 'wolf', 'witch', 'seer'].flatMap((x) => ['重新整理', '切到背景', ...(x === 'intro' ? [] : ['長按暫停'])].map((y) => [x, y]));
-  await Promise.all(cases.map(([x, y]) => one(x, y).catch((e) => { throw new Error(`${x} ${y}：${e.message}`); })));
-  console.log(`  通過  ${cases.length} 種中斷都只剩「繼續」，用過的藥和查驗都還在`);
-}
+    const [a, ...rest] = await Promise.all(['馬上做完', '沒有操作', '已經出局', '一直亂點'].map(run));
+    assert.equal(a.lines.length, 10); assert.equal(a.sfx, 0, '晚上點螢幕出聲了');
+    return rest.map((x) => {
+      assert.deepEqual(x.lines, a.lines); assert.equal(x.sfx, 0, '晚上點螢幕出聲了');
+      const diff = Math.max(...x.at.map((t, i) => Math.abs(t - a.at[i])));
+      assert.ok(diff <= 200, `${x.kind} 差了 ${diff} 毫秒`);
+      return `${x.kind} 最多差 ${diff} 毫秒`;
+    }).join('、');
+  },
 
-async function day(browser) {
-  const g = save('WSTVVV', 'SPEAK'); g.game.rules.talk = 3;
-  g.game.log = [{ round: 1, wolfTarget: 3, saved: true, poison: null, checked: 0 }];
-  const p = await open(browser, { game: g });
-  await p.click('button:text-is("繼續")'); await p.waitForSelector('.screen-speak');
-  const left = () => p.textContent('.speak-time');
-  await p.waitForFunction(() => document.querySelector('.speak-time').textContent === '2 秒', null, { timeout: 15000 });
-  // 看身分的時候不算時間
-  await p.click('.menu-btn'); await p.click('text=忘記身分'); const before = await left();
-  await p.click('.peek .vote-btn >> nth=2'); await p.click('.peek .btn-light');
-  assert.equal(await p.locator('.peek .is-hidden').count(), 1);
-  await p.locator('.peek .note').hover(); await p.mouse.down();
-  assert.equal(await p.textContent('.peek .note.open .note-word'), '女巫'); await p.mouse.up();
-  assert.equal(await p.locator('.peek .note.open').count(), 0);
-  assert.equal(await left(), before);
-  await p.click('.peek .btn-primary'); await p.waitForSelector('.peek', { state: 'detached' });
-  await p.waitForFunction(() => document.querySelector('.speak-time').textContent === '時間到', null, { timeout: 8000 });
-  await p.waitForFunction(() => document.querySelector('.caption').textContent === '時間到。');
-  assert.equal((await p.state()).game.speak.pos, 0, '時間到不會自動換人');
-  // 切到背景：看身分整個收掉
-  await p.click('.menu-btn'); await p.click('text=忘記身分');
-  await p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__vis }); window.__vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange')); window.__vis = 'visible'; });
-  assert.equal(await p.locator('.peek').count(), 0);
-  // 拖動座位
-  const drag = async (sel, dx, dy) => { const b = await p.locator(sel).boundingBox(); const x = b.x + b.width / 2; const y = b.y + b.height / 2; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx / 2, y + dy / 2); await p.mouse.move(x + dx, y + dy); await p.mouse.up(); };
-  await drag('.seat >> nth=0 >> .seat-tag', 70, 0);
-  const st = (await p.state()).game; assert.ok(st.angles[0] < 178 && st.angles[0] > 130, String(st.angles[0])); assert.equal(st.speak.pos, 0);
-  await p.click('text=下一位'); assert.equal((await p.state()).game.speak.pos, 1);
-  await p.click('.menu-btn'); await p.click('text=結束這局'); await p.click('.dialog .btn-primary');
-  assert.ok((await p.textContent('.story')).includes('救了 4 號')); assert.ok((await p.textContent('.story')).includes('查 1 號，是狼人'));
-  // 首頁拖過別人：號碼跟著換，名字不會不見
-  await sleep(500); await p.click('text=回設定'); await p.locator('.name-input').nth(1).fill('阿華'); await p.click('summary:has-text("座位")'); await p.locator('.seat-setup').scrollIntoViewIfNeeded();
-  const c = await p.locator('.seat-setup').boundingBox(); const two = await p.locator('.seat >> nth=1 >> .seat-tag').boundingBox();
-  await p.mouse.move(two.x + two.width / 2, two.y + two.height / 2); await p.mouse.down(); await p.mouse.move(c.x + c.width / 2, c.y + 60); await p.mouse.move(c.x + c.width / 2 + 40, c.y + 60); await p.mouse.up();
-  const names = await p.evaluate(() => JSON.parse(localStorage.getItem('werewolf.settings')).names.slice(0, 6));
-  const at = names.indexOf('阿華'); assert.ok(at > 1, names.join()); names.forEach((x, i) => { if (i !== at) assert.equal(x, `玩家 ${i + 1}`); });
-  assert.deepEqual(p.errors, []);
-  console.log('  通過  發言計時、忘記身分、拖動座位、每晚紀錄');
-}
-
-async function bugs(browser) {
-  const hide = (p) => p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__vis }); window.__vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange')); window.__vis = 'visible'; });
-  const start = async (screen, extra) => { const p = await open(browser, { game: save('WSTVVV', screen, extra) }); await p.click('button:text-is("繼續")'); await p.waitForSelector(`.screen-${screen.toLowerCase()}`); return p; };
-  const menu = async () => { // 天亮時開著選單或確認視窗被打斷，回來選單還要打得開
-    const p = await start('DAWN');
-    for (const more of [null, 'text=結束這局']) {
-      await p.click('.menu-btn'); if (more) await p.click(more);
-      await hide(p); assert.equal(await p.locator('.overlay').count(), 0);
-      await p.click('button:text-is("繼續")'); await p.waitForSelector('.screen-dawn');
+  async note(browser) {
+    const look = async (i, size) => {
+      const names = Array(6).fill('小明').map((x, k) => (k === 0 ? x : x + k));
+      const roles = ['WSTVVV', 'SWTVVV', 'TSWVVV', 'VSTWVV'][i]; // 都看 1 號，只有身分不同
+      const p = await open(browser, { size, game: save(roles, 'DEALING', { names, dealing: { index: 0, seen: Array(6).fill(false) } }) });
+      await go(p); await sleep(700); await p.press('.btn-light'); await sleep(500);
+      const shut = await p.locator('.note').screenshot();
+      const up = await p.finger([await p.mid('.note-hint')], 500);
+      const boxes = await p.evaluate(() => [...document.querySelectorAll('.note-back .role-art, .note-word, .note-sub, .note-content')].map((e) => { const r = e.getBoundingClientRect(); return [e.className?.baseVal ?? e.className, Math.round(r.top), Math.round(r.height)]; }));
+      const sub = await p.evaluate(() => Math.round(document.querySelector('.note-sub').getBoundingClientRect().width));
+      const shot = await p.locator('.note').screenshot();
+      const dots = await p.evaluate(async (b64) => { // 一共幾個偏紅的點，和整張的平均顏色
+        const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height).data; let red = 0; const sum = [0, 0, 0];
+        for (let k = 0; k < d.length; k += 4) { if (d[k] > 150 && d[k + 1] < 90 && d[k + 2] < 90) red += 1; for (let j = 0; j < 3; j++) sum[j] += d[k + j]; }
+        return { red, avg: sum.map((v) => v / (d.length / 4)) };
+      }, shot.toString('base64'));
+      await up(); assert.equal(await p.locator('.note.open').count(), 0, '放開沒有蓋回去');
+      assert.deepEqual(p.errors, []); await p.context().close();
+      return { shut, boxes, sub, ...dots };
+    };
+    const far = [];
+    for (const size of ['pad', 'phone']) {
+      const all = await Promise.all([0, 1, 2, 3].map((i) => look(i, size)));
+      all.forEach((x, i) => {
+        assert.ok(x.shut.equals(all[0].shut), `${size} 第 ${i + 1} 種身分的紙條，打開前就不一樣`);
+        assert.deepEqual(x.boxes, all[0].boxes); assert.equal(x.sub, all[0].sub); assert.equal(x.red, 0, '紙條上有紅色');
+      });
+      far.push(Math.max(...all.flatMap((x) => all.map((y) => Math.hypot(...x.avg.map((v, k) => v - y.avg[k]))))));
     }
-    await p.click('.menu-btn'); await p.waitForSelector('.menu-panel', { timeout: 2000 }); assert.deepEqual(p.errors, []);
-  };
-  const twice = async () => { // 連點兩下只算一次
-    const p = await start('SPEAK'); await sleep(600);
-    await p.dblclick('.actions .btn'); assert.equal((await p.state()).game.speak.pos, 1, '連點跳過了一個人');
-    const q = await start('SPEAK', { speak: { order: [0, 1, 2, 3, 4, 5], pos: 5 } }); await sleep(600);
-    const b = await q.locator('.actions .btn').boundingBox(); await q.mouse.dblclick(b.x + b.width * 0.75, b.y + b.height / 2);
-    const s = await q.state(); assert.equal(s.screen, 'VOTING'); assert.equal(s.game.vote.ballots.length, 0, '連點變成棄票');
-  };
-  const forgot = async () => { // 大家都看完、還沒天黑：可以再看一次；還有人沒看就不行
-    const p = await start('DEALING'); await p.click('.menu-btn'); await p.click('text=忘記身分'); await p.waitForSelector('.peek');
-    const q = await start('DEALING', { dealing: { index: 2, seen: [true, true, false, false, false, false] } });
-    await q.click('.menu-btn'); assert.equal(await q.locator('text=忘記身分').count(), 0);
-  };
-  const r = await Promise.allSettled([menu(), twice(), forgot()]);
-  r.forEach((x, i) => console.log(`  ${x.status === 'fulfilled' ? '通過' : '失敗'}  ${['選單不會卡死', '連點只算一次', '發身分後可以再看一次'][i]}`, x.reason?.message.split('\n')[0] || ''));
-  assert.ok(r.every((x) => x.status === 'fulfilled'));
-}
+    assert.ok(Math.max(...far) < 9, `遠遠看顏色差太多 ${far}`);
+    return `打開前完全相同；打開後位置一樣，整張平均顏色最多差 ${Math.max(...far).toFixed(1)}（滿分 441）`;
+  },
 
-async function offline(browser) {
-  const c = await browser.newContext(); const p = await c.newPage(); const errors = [];
-  p.on('pageerror', (e) => errors.push(String(e)));
-  await p.goto(BASE);
-  await p.evaluate(async () => { await caches.open('who-is-undercover-v13'); await caches.open('werewolf-v0.9'); });
-  await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 });
-  const r = await p.evaluate(async () => { const keys = await caches.keys(); const mine = keys.find((k) => k.startsWith('werewolf-v1')); return { keys, n: (await (await caches.open(mine)).keys()).filter((q) => q.url.endsWith('.mp3')).length }; });
-  assert.ok(r.keys.includes('who-is-undercover-v13'), '不能刪別的遊戲的快取'); assert.equal(r.n, 76);
-  await c.setOffline(true); await p.reload();
-  p.on('console', (m) => errors.push(m.text()));
-  await p.click('summary:has-text("規則")'); await p.click('text=試聽主持人');
-  await p.waitForFunction(() => document.querySelector('.caption-test').textContent.includes('我是主持人'), null, { timeout: 15000 });
-  await p.click('.start-bar .btn'); await p.waitForSelector('.handoff-num', { timeout: 15000 });
-  assert.deepEqual(errors, []);
-  console.log(`  通過  斷網後可以打開並開始，語音 ${r.n} 句都在快取裡`);
-}
+  async resume(browser) {
+    const one = async (phase, how) => {
+      const used = { wolf: {}, witch: { saved: true }, seer: { checked: 0 }, intro: {} }[phase];
+      const g = nightGame(phase, { wolfTarget: phase === 'wolf' || phase === 'intro' ? null : 3, ...used });
+      if (used.saved) g.game.potions.save = false;
+      const p = await open(browser, { sec: 8, game: g });
+      const onlyGo = async () => {
+        assert.equal((await p.evaluate(() => document.getElementById('app').innerText)).trim(), '繼續');
+        assert.equal(await p.locator('.night-seat, .lid, .caption').count(), 0);
+        assert.equal(await p.title(), '狼人殺');
+      };
+      const kept = async () => { const { night } = (await stored(p)).game; assert.deepEqual([night.phase, night.saved, night.checked], [phase, !!used.saved, used.checked ?? null]); };
+      const stop = async () => {
+        if (how === '重新整理') await p.reload();
+        else if (how === '長按暫停') { const up = await p.finger([await p.mid('.night-pause')], 400); assert.ok(await p.locator('.screen-night').count(), '還沒按滿一秒就停了'); await sleep(800); await up(); } else { await p.evaluate(() => { window.__hide(true); }); await onlyGo(); await p.evaluate(() => window.__hide(false)); }
+        await onlyGo(); await kept();
+      };
+      await onlyGo(); await go(p);
+      if (phase === 'intro') await p.waitForSelector('.caption-night'); else await p.waitForSelector('.night-seat', { timeout: 20000 });
+      if (phase === 'witch') assert.equal(await p.textContent('.night-main'), '已經用了解藥');
+      if (phase === 'seer') assert.equal(await p.textContent('.night-main'), '1 號是狼人');
+      await stop();
+      await go(p); await p.waitForSelector('.caption-night'); await sleep(300);
+      if (phase !== 'wolf') await stop(); // 重播「天黑」的時候又被打斷，還是要回到原本的階段
+      if (phase !== 'wolf') await go(p);
+      if (phase !== 'intro') { await p.waitForSelector('.night-seat', { timeout: 20000 }); await kept(); }
+      assert.deepEqual(p.errors, []); await p.context().close();
+    };
+    const cases = ['intro', 'wolf', 'witch', 'seer'].flatMap((x) => ['重新整理', '切到背景', '長按暫停'].map((y) => [x, y]));
+    await Promise.all(cases.map(([x, y]) => one(x, y).catch((e) => { throw new Error(`${x} ${y}：${e.message}`); })));
+    return `${cases.length} 種中斷（多半連續兩次）都只剩「繼續」，用過的藥和查驗都還在`;
+  },
+
+  async day(browser) {
+    const g = save('WSTVVV', 'SPEAK', { rules: { talk: 5 }, log: [{ round: 1, wolfTarget: 3, saved: true, poison: null, checked: 0 }] });
+    const p = await open(browser, { game: g });
+    await go(p);
+    const left = (t) => p.waitForFunction((x) => document.querySelector('.speak-time').textContent === x, t, { timeout: 15000 });
+    await left('4 秒');
+    // 看身分的時候不算時間
+    await p.click('.menu-btn'); await p.click('text=忘記身分'); const before = await p.textContent('.speak-time');
+    await p.press('.peek .vote-btn >> nth=2'); await sleep(500); await p.press('.peek .btn-light');
+    assert.equal(await p.locator('.peek .is-hidden').count(), 1); assert.equal(await p.textContent('.note-to'), '3 號小美');
+    const up = await p.finger([await p.mid('.peek .note')], 800);
+    assert.equal(await p.textContent('.peek .note.open .note-word'), '女巫'); await up();
+    assert.equal(await p.locator('.peek .note.open').count(), 0); await sleep(500);
+    await p.press('.peek .btn-primary'); await p.waitForSelector('.peek', { state: 'detached' });
+    assert.equal(await p.textContent('.speak-time'), before);
+    await left('時間到');
+    await p.waitForFunction(() => document.querySelector('.caption').textContent === '時間到。');
+    assert.equal((await stored(p)).game.speak.pos, 0, '時間到不會自動換人');
+    // 切到背景：看身分整個收掉
+    await p.click('.menu-btn'); await p.click('text=忘記身分');
+    await p.evaluate(() => { window.__hide(true); window.__hide(false); });
+    assert.equal(await p.locator('.peek').count(), 0);
+    // 用手指拖動座位：號碼不變、不能拖過隔壁
+    const [x, y] = await p.mid('.seat >> nth=0 >> .seat-tag');
+    await (await p.finger([[x, y], [x + 40, y], [x + 90, y]]))();
+    const a = (await stored(p)).game; assert.ok(a.angles[0] < 178 && a.angles[0] > 130, String(a.angles[0]));
+    await (await p.finger([await p.mid('.seat >> nth=0 >> .seat-tag'), [x + 300, y - 200], [x + 300, y - 500]]))();
+    const b = (await stored(p)).game; assert.equal(b.angles[0], b.angles[5] + 12, '拖過隔壁了'); assert.equal(b.speak.pos, 0);
+    await p.press('.actions .btn'); assert.equal((await stored(p)).game.speak.pos, 1);
+    await p.click('.menu-btn'); await p.click('text=結束這局'); await sleep(400); await p.click('.dialog .btn-primary');
+    const story = await p.textContent('.story'); assert.ok(story.includes('救了 4 號') && story.includes('查 1 號，是狼人'));
+    assert.deepEqual(p.errors, []);
+    return '發言計時、忘記身分、拖動座位、結束這局、每晚紀錄';
+  },
+
+  async sound(browser) {
+    const done = save('WSTVVV', 'DEALING');
+    const dialog = (p) => p.waitForSelector('.dialog', { timeout: 15000 }).then(() => p.textContent('.dialog'));
+    const parts = {
+      async 發不出聲音() { // 三個會天黑的地方都要停下來
+        const spots = { 發完身分: [done, 'text=開始天黑'], 遺言後: [save('WSTVVV', 'WORDS', { dead: [3], words: { queue: [3], pos: 0, next: 'NIGHT' } }), 'text=說完了，天黑'], 沒人出局: [save('WSTVVV', 'VERDICT'), '.actions:not(.is-hidden) >> text=天黑'], 晚上中斷: [nightGame('witch'), null] };
+        await Promise.all(Object.entries(spots).map(async ([where, [game, button]]) => {
+          const p = await open(browser, { sec: 6, game, mute: true });
+          await go(p); if (button) { await p.waitForSelector(button, { timeout: 15000 }); await sleep(1000); await p.press(button); }
+          assert.ok(/發不出聲音/.test(await dialog(p)), where); assert.notEqual(await p.locator('.screen-night').count(), 1, where);
+          await sleep(400); await p.click('.dialog >> text=再試一次'); await sleep(100); assert.ok(/發不出聲音/.test(await dialog(p)), where);
+          await p.evaluate(() => { window.__mute = false; }); await sleep(400); await p.click('.dialog >> text=再試一次');
+          await p.waitForSelector('.screen-night', { timeout: 8000 }); await p.waitForFunction(() => window.__voice > 0, null, { timeout: 5000 });
+          assert.deepEqual(p.errors, []); await p.context().close();
+        }));
+      },
+      async 語音沒載到() { // 網路斷了：先停；網路回來：自己補下載、自己開始
+        let cut = true;
+        const p = await open(browser, { sec: 6, game: done, route: (x) => x.route('**/audio/{wolf,witch}*.mp3', (r) => (cut ? r.abort() : r.continue())) });
+        await go(p); await sleep(900); await p.press('text=開始天黑');
+        assert.ok(/還沒載完/.test(await dialog(p))); assert.ok(/7[01] \/ 76/.test(await p.textContent('.dialog')), await p.textContent('.dialog'));
+        cut = false; await p.waitForSelector('.screen-night', { timeout: 20000 });
+        await p.waitForFunction(() => window.__voice > 1, null, { timeout: 8000 }); assert.deepEqual(p.errors, []);
+      },
+      async 一定要玩() { // 語音一直載不到也能玩：看字幕，時間照走
+        const p = await open(browser, { sec: 6, game: done, route: (x) => x.route('**/audio/*.mp3', (r) => r.abort()) });
+        await go(p); await sleep(900); await p.press('text=開始天黑'); await dialog(p); await sleep(400); await p.click('text=沒有聲音也要玩');
+        await role(p, '狼人'); assert.equal(await p.textContent('.caption-night'), '狼人請睜眼。選一個人。');
+        await role(p, '女巫'); await role(p, '預言家'); await at(p, 'DAWN'); assert.deepEqual(p.errors, []);
+      },
+      async 背景回來() { // 聲音睡著了，回來按下去第一句就要有聲音
+        const p = await open(browser, { sec: 6, game: save('WSTVVV', 'SPEAK', { rules: { talk: 0 } }) });
+        await go(p); await p.waitForFunction(() => window.__voice > 0);
+        await p.evaluate(() => { window.__hide(true); window.__mute = true; }); await sleep(300);
+        const n = await p.evaluate(() => { window.__mute = false; window.__hide(false); return window.__voice; });
+        await sleep(400); await p.press('.actions .btn'); await p.waitForFunction((k) => window.__voice > k, n, { timeout: 1500 }); assert.deepEqual(p.errors, []);
+      },
+      async 靜音() { // 白天可以靜音；一到晚上一定有聲音；新的一局從有聲音開始
+        const p = await open(browser, { sec: 6, game: save('WSTVVV', 'VERDICT') });
+        await go(p); await p.click('.menu-btn'); await p.click('text=主持人靜音'); assert.ok(await p.isVisible('.mute-tag'));
+        const gain = () => p.evaluate(() => window.__gain);
+        await p.evaluate(() => { const c = GainNode.prototype.connect; GainNode.prototype.connect = function f(...a) { if (this.gain.value === 0 || this.gain.value === 1) window.__gain = this.gain.value; return c.apply(this, a); }; });
+        await p.waitForSelector('.actions:not(.is-hidden)', { timeout: 9000 }); await sleep(500); await p.press('text=天黑'); await p.waitForSelector('.screen-night'); await sleep(500);
+        assert.equal(await gain(), 1, '晚上被靜音了'); assert.deepEqual(p.errors, []);
+      },
+    };
+    const r = await Promise.allSettled(Object.values(parts).map((f) => f()));
+    r.forEach((x, i) => { if (x.status === 'rejected') throw new Error(`${Object.keys(parts)[i]}：${x.reason.message}`); });
+    return Object.keys(parts).join('、');
+  },
+
+  async home(browser) {
+    const p = await open(browser);
+    const cards = () => p.$$eval('.deck .card-name', (x) => x.map((e) => e.textContent).join(''));
+    const set = () => p.evaluate(() => JSON.parse(localStorage.getItem('werewolf.settings')));
+    assert.equal(await cards(), '狼人預言家女巫平民平民平民');
+    const [minus, plus, less, more] = ['人數減一', '人數加一', '狼人減一', '狼人加一'].map((x) => `[aria-label="${x}"]`);
+    assert.ok(await p.isDisabled(less)); await p.press(more); assert.equal(await cards(), '狼人狼人預言家女巫平民平民'); assert.ok(await p.isDisabled(more), '狼人要比好人少');
+    for (let i = 0; i < 6; i++) await p.press(plus); // 多按兩下，最多 10 人
+    assert.equal((await cards()).length, 4 + 3 + 2 + 12); assert.ok(await p.isDisabled(plus)); assert.equal(await p.locator('.name-row').count(), 10);
+    for (let i = 0; i < 8; i++) await p.press(minus);
+    assert.equal(await cards(), '狼人預言家女巫平民'); assert.ok(await p.isDisabled(minus)); assert.ok((await set()).rules.safeFirst, '4 人預設第一晚不殺人');
+    // 點牌看說明
+    for (const [i, t] of [[0, '狼人'], [1, '預言家'], [2, '女巫'], [3, '平民']]) { await p.press(`.deck .card >> nth=${i}`); assert.equal(await p.textContent('.deck-note b'), t); }
+    // 名字：重複不能開始，空的會補回來，拖把手換順序
+    await p.locator('.name-input').nth(0).fill('阿華'); await p.locator('.name-input').nth(1).fill('阿華');
+    assert.ok(await p.isDisabled('.start-bar .btn')); assert.ok((await p.textContent('.start-reason')).includes('重複'));
+    await p.locator('.name-input').nth(1).fill('  '); await p.locator('.name-input').nth(2).focus(); assert.equal(await p.locator('.name-input').nth(1).inputValue(), '玩家 2'); assert.ok(await p.isEnabled('.start-bar .btn'));
+    await p.evaluate(() => document.activeElement.blur()); await p.locator('.names').scrollIntoViewIfNeeded(); await sleep(200);
+    const from = await p.mid('.drag-handle >> nth=0'); const to = await p.mid('.name-row >> nth=1');
+    await (await p.finger([from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], [from[0] + to[0] - (await p.mid('.name-row >> nth=0'))[0], to[1]]], 100))();
+    assert.deepEqual((await set()).names.slice(0, 4), ['玩家 1', '阿華', '玩家 3', '玩家 4']);
+    // 首頁拖過別人：號碼跟著換，名字不會不見
+    await p.click('summary:has-text("座位")'); await p.locator('.seat-setup').scrollIntoViewIfNeeded(); await sleep(300);
+    const c = await p.mid('.seat-setup');
+    await (await p.finger([await p.mid('.seat >> nth=1 >> .seat-tag'), [c[0], c[1] - 150], [c[0] + 60, c[1] - 150]]))();
+    assert.deepEqual((await set()).names.slice(0, 4), ['玩家 1', '玩家 2', '阿華', '玩家 4']);
+    // 試聽、玩法、更新紀錄
+    await p.press('.test-voice .btn'); await p.waitForFunction(() => document.querySelector('.caption-test').textContent.includes('我是主持人')); assert.ok(await p.evaluate(() => window.__voice) >= 1);
+    await p.evaluate(() => scrollTo(0, 0)); await p.click('.btn-ghost'); assert.equal(await p.locator('.how-roles li').count(), 4);
+    await p.locator('.sheet-actions .btn').dblclick(); await sleep(100); assert.equal(await p.locator('.sheet, .curtain').count(), 0, '連點「知道了」不能變成開始');
+    await p.click('.credit-version'); assert.ok(await p.isVisible('.changelog')); await p.keyboard.press('Escape'); assert.equal(await p.locator('.overlay').count(), 0);
+    // 全部記得住，開始後名字是對的
+    await p.reload(); assert.deepEqual((await set()).names.slice(0, 4), ['玩家 1', '玩家 2', '阿華', '玩家 4']); await sleep(600);
+    await p.press('.start-bar .btn'); await p.waitForSelector('.handoff-num', { timeout: 6000 }); assert.equal((await stored(p)).game.players[2].name, '阿華');
+    assert.deepEqual(p.errors, []);
+    return '人數、狼人、牌、名字、座位、試聽、玩法、更新紀錄都正常，重新整理還記得';
+  },
+
+  async bugs(browser) {
+    const start = async (screen, extra) => { const p = await open(browser, { game: save('WSTVVV', screen, extra) }); await go(p); await p.waitForSelector(`.screen-${screen.toLowerCase()}`); return p; };
+    const parts = {
+      async 選單不會卡死() { // 天亮時開著選單、確認視窗、玩法說明被打斷，回來選單還要打得開
+        const p = await start('DAWN');
+        for (const more of [null, 'text=結束這局', 'text=玩法說明', 'text=暫停']) {
+          await p.click('.menu-btn'); if (more) await p.click(more);
+          await p.evaluate(() => { window.__hide(true); window.__hide(false); }); assert.equal(await p.locator('.overlay, .sheet, .pause').count(), 0, String(more));
+          await go(p); await p.waitForSelector('.screen-dawn');
+        }
+        await p.click('.menu-btn'); await p.waitForSelector('.menu-panel', { timeout: 2000 }); assert.deepEqual(p.errors, []);
+      },
+      async 連點只算一次() {
+        const p = await start('SPEAK'); await sleep(600); const b = await p.mid('.actions .btn');
+        for (let i = 0; i < 4; i++) { await (await p.finger([b]))(); await sleep(180); }
+        assert.equal((await stored(p)).game.speak.pos, 1, '連點跳過了一個人');
+        await sleep(600); await (await p.finger([b]))(); assert.equal((await stored(p)).game.speak.pos, 2, '停一下再按要有反應');
+        const q = await start('SPEAK', { speak: { order: [0, 1, 2, 3, 4, 5], pos: 5 } }); await sleep(600);
+        const c = await q.locator('.actions .btn').boundingBox(); await q.mouse.dblclick(c.x + c.width * 0.75, c.y + c.height / 2);
+        const s = await stored(q); assert.equal(s.screen, 'VOTING'); assert.equal(s.game.vote.ballots.length, 0, '連點變成棄票');
+        const r = await start('VERDICT', { dead: [[0, 'vote']], verdict: { kind: 'out', id: 0, votes: 5 } });
+        await r.waitForSelector('.actions:not(.is-hidden)', { timeout: 15000 }); await sleep(600); const d = await r.mid('.actions .btn');
+        for (let i = 0; i < 5; i++) { await (await r.finger([[d[0] + 120, d[1]]]))(); await sleep(200); }
+        assert.equal((await stored(r)).screen, 'RESULT', '連點直接開了新的一局');
+      },
+      async 女巫連點不會誤用藥() { // 「先不要」換成「救」的那一刻，連點不能按下去
+        const p = await open(browser, { sec: 12, game: nightGame('witch', { wolfTarget: 5 }) });
+        await go(p); await role(p, '女巫'); await sleep(500);
+        await p.press('.night-seat >> nth=3'); await sleep(550); const b = await p.mid('.night-btn.is-quiet');
+        for (let i = 0; i < 3; i++) { await (await p.finger([b]))(); await sleep(130); }
+        const { night } = (await stored(p)).game; assert.deepEqual([night.saved, night.poison], [false, null]);
+        assert.ok(await p.locator('.night-btn:has-text("救 6 號")').count());
+      },
+      async 關掉視窗的連點不會按到底下() {
+        const p = await start('SPEAK'); await sleep(600);
+        await p.click('.menu-btn'); await p.click('text=玩法說明'); await p.locator('.sheet-actions .btn').dblclick(); await sleep(50);
+        assert.equal((await stored(p)).game.speak.pos, 0);
+      },
+      async 發身分後可以再看一次() { // 大家都看完、還沒天黑：可以；還有人沒看：不行
+        const p = await start('DEALING'); await p.click('.menu-btn'); await p.click('text=忘記身分'); await p.waitForSelector('.peek');
+        const q = await start('DEALING', { dealing: { index: 2, seen: [true, true, false, false, false, false] } });
+        await q.click('.menu-btn'); assert.equal(await q.locator('text=忘記身分').count(), 0);
+      },
+    };
+    const r = await Promise.allSettled(Object.values(parts).map((f) => f()));
+    r.forEach((x, i) => { if (x.status === 'rejected') throw new Error(`${Object.keys(parts)[i]}：${x.reason.message}`); });
+    return Object.keys(parts).join('、');
+  },
+
+  async offline(browser) {
+    const c = await browser.newContext(); const p = await c.newPage(); const errors = [];
+    p.on('pageerror', (e) => errors.push(String(e)));
+    await p.goto(BASE);
+    await p.evaluate(async () => { await caches.open('who-is-undercover-v13'); await caches.open('werewolf-v0.9'); });
+    await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 });
+    const r = await p.evaluate(async () => { const keys = await caches.keys(); const mine = keys.find((k) => k.startsWith('werewolf-v1')); const q = (await (await caches.open(mine)).keys()).map((x) => x.url); return { keys, voice: q.filter((x) => x.endsWith('.mp3')).length, font: q.filter((x) => x.endsWith('.woff2')).length }; });
+    assert.ok(r.keys.includes('who-is-undercover-v13'), '不能刪別的遊戲的快取'); assert.equal(r.voice, 76); assert.equal(r.font, 4);
+    await c.setOffline(true); await p.reload();
+    p.on('console', (m) => errors.push(m.text()));
+    await p.click('.test-voice .btn'); await p.waitForFunction(() => document.querySelector('.caption-test').textContent.includes('我是主持人'), null, { timeout: 15000 });
+    await p.locator('.name-input').nth(0).fill('鑫'); // 比較少見的字在另一個字型檔
+    await p.click('.start-bar .btn'); await p.waitForSelector('.handoff-num', { timeout: 15000 });
+    assert.ok(await p.evaluate(() => document.fonts.check('700 100px "LXGW WenKai TC"', '鑫狼')), '斷網後少見的字沒有字型');
+    assert.deepEqual(errors, []);
+    return `斷網後可以打開並開始，語音 ${r.voice} 句、字型 ${r.font} 個都在快取裡`;
+  },
+};
 
 (async () => {
-  const browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
-  try { await { play, shots, secret, resume, day, offline, bugs }[MODE](browser); } catch (e) { console.log(`  失敗  ${MODE}`, e.message); process.exitCode = 1; } finally { await browser.close(); }
+  const names = MODE === 'all' ? Object.keys(TESTS) : MODE.split(',');
+  for (const name of names) {
+    const browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
+    const t0 = Date.now();
+    try { console.log(`  通過  ${name}：${await TESTS[name](browser)}（${Math.round((Date.now() - t0) / 1000)} 秒）`); } catch (e) { console.log(`  失敗  ${name}：${e.message.split('\n').slice(0, 12).join('\n        ')}`); process.exitCode = 1; } finally { await browser.close(); }
+  }
 })();

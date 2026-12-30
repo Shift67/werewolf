@@ -6,6 +6,7 @@ import { num } from '../game.js';
 const RATIO = 1.5; // 名條的寬高比，越大越扁
 const MAX_W = 260;
 const MAX_H = 170;
+const NAME_OK = 14; // 名字至少這麼大（px）才算看得清楚
 
 /** 名條裡的號碼和名字。 */
 export const nameLabel = (p) => [h('span', { class: 'vote-num' }, String(num(p.id))), h('span', { class: 'vote-name' }, p.name)];
@@ -46,17 +47,25 @@ function fitNames(grid) {
   grid.style.maxWidth = `${cols * bw + (cols - 1) * gap + 1}px`; // 一排剛好放 cols 個，最後一排置中
   grid.style.setProperty('--bw', `${bw}px`);
   grid.style.setProperty('--bh', `${bh}px`);
-  const numPx = Math.round(Math.min(64, bh * 0.46));
-  for (const btn of grid.children) {
-    btn.style.setProperty('--num', `${numPx}px`);
-    btn.style.setProperty('--name', `${nameSize(btn.querySelector('.vote-name').textContent, bw - 16, bh - numPx * 1.1 - 10)}px`);
+  // 號碼一律比名字大。有人名字很長的話，大家的號碼一起縮小一點，讓他的名字看得清楚
+  const names = [...grid.children].map((btn) => btn.querySelector('.vote-name').textContent);
+  let numPx;
+  let sizes;
+  for (const part of [0.46, 0.42, 0.38, 0.34]) {
+    numPx = Math.round(Math.min(64, bh * part));
+    sizes = names.map((name) => nameSize(name, bw - 10, bh - numPx * 1.1 - 8));
+    if (Math.min(...sizes) >= NAME_OK) break;
   }
+  [...grid.children].forEach((btn, i) => {
+    btn.style.setProperty('--num', `${numPx}px`);
+    btn.style.setProperty('--name', `${sizes[i]}px`);
+  });
 }
 
 /** 名字放得進名條的最大字級：長名字換行，不截掉。 */
 function nameSize(name, w, hgt) {
   const len = Math.max(1, Array.from(name).length);
-  let px = Math.min(26, hgt / 1.25);
-  while (px > 10 && Math.ceil((len * px) / w) * px * 1.25 > hgt) px -= 1;
-  return Math.max(10, Math.floor(px));
+  let px = Math.floor(Math.min(26, hgt / 1.2));
+  while (px > 10 && Math.ceil(len / Math.max(1, Math.floor(w / px))) * px * 1.2 > hgt) px -= 0.5;
+  return Math.max(10, px);
 }

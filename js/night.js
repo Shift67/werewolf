@@ -24,12 +24,14 @@ export function phaseLines(phase, safe) {
  *   black  全黑、沒有字幕
  *   end    整晚結束
  */
-export function buildNight({ phases, seconds, safe, lineMs }) {
+export function buildNight({ phases, seconds, safe, lineMs, resumed = false }) {
   const ev = [];
   let t = 0;
   for (const phase of ['intro', ...phases]) {
     const { open, close } = phaseLines(phase, safe);
-    ev.push({ at: t, type: 'phase', phase }, { at: t, type: 'say', phase, line: open });
+    // 中斷回來重播「天黑」時不能存成「剛天黑」，不然這時再中斷一次，整晚就會從狼人重來
+    if (phase !== 'intro' || !resumed) ev.push({ at: t, type: 'phase', phase });
+    ev.push({ at: t, type: 'say', phase, line: open });
     if (phase === 'intro') {
       t += lineMs(open);
       ev.push({ at: t, type: 'black', phase });
@@ -57,6 +59,7 @@ export function planNight(game, phases, secondsTable, lineMs, from = 'intro') {
   const at = phases.indexOf(from);
   return buildNight({
     phases: at > 0 ? phases.slice(at) : phases,
+    resumed: at > 0,
     seconds: secondsTable[game.rules.speed] || secondsTable.normal,
     safe: isSafeNight(game.rules, game.round),
     lineMs,
