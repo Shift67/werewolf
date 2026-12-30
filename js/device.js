@@ -84,6 +84,10 @@ export function vibrate(ms) {
   }
 }
 
+// 這些一碰到就算、不靠 click，也不用捲動。手指滑著放開的話，Chrome 會以為還在捲動，把下一次點擊吃掉，所以不讓它開始捲。
+// 一般按鈕不能放進來：iPad 上手指稍微動一下，click 就沒了。
+const NO_SCROLL = '.seat, .drag-handle, .night-seat, .night-pause, .screen-voting .vote-btn';
+
 export function installGuards() {
   // iOS Safari 要有 touchstart 監聽，按鈕按下去才會有 :active 的樣子
   document.addEventListener('touchstart', () => {}, { passive: true });
@@ -98,7 +102,7 @@ export function installGuards() {
     document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
   }
   document.addEventListener('touchmove', (e) => {
-    if (e.touches && e.touches.length > 1 && e.cancelable) e.preventDefault();
+    if (e.cancelable && (e.touches.length > 1 || e.target.closest?.(NO_SCROLL))) e.preventDefault();
   }, { passive: false });
   // 雙擊不縮放、不選字
   document.addEventListener('dblclick', (e) => {

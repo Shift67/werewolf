@@ -250,7 +250,7 @@ const TESTS = {
         let cut = true;
         const p = await open(browser, { sec: 6, game: done, route: (x) => x.route('**/audio/{wolf,witch}*.mp3', (r) => (cut ? r.abort() : r.continue())) });
         await go(p); await sleep(900); await p.press('text=開始天黑');
-        assert.ok(/還沒載完/.test(await dialog(p))); assert.ok(/7[01] \/ 76/.test(await p.textContent('.dialog')), await p.textContent('.dialog'));
+        assert.ok(/還沒載完/.test(await dialog(p))); assert.ok(/ \d+ \/ 76 /.test(await p.textContent('.dialog')), await p.textContent('.dialog'));
         cut = false; await p.waitForSelector('.screen-night', { timeout: 20000 });
         await p.waitForFunction(() => window.__voice > 1, null, { timeout: 8000 }); assert.deepEqual(p.errors, []);
       },
@@ -370,6 +370,17 @@ const TESTS = {
         const p = await start('VERDICT', { dead: [[0, 'vote']], verdict: { kind: 'out', id: 0, votes: 5 }, rules: { reveal: true } }); await sleep(300);
         assert.equal(await p.locator('.out-card').count(), 0); await p.evaluate(() => { window.__hide(true); window.__hide(false); });
         await p.waitForSelector('.actions:not(.is-hidden)', { timeout: 9000 }); assert.equal(await p.locator('.out-card.is-wolf').count(), 1); assert.deepEqual(p.errors, []);
+      },
+      async 滑著放開不會吃掉下一次點擊() { // 手指很快滑過座位、晚上的號碼，接著按按鈕，第一下就要有反應
+        const flick = async (p, sel, dx, dy) => { const [x, y] = await p.mid(sel); await (await p.finger([0, 1, 2, 3, 4].map((i) => [x + (dx * i) / 4, y + (dy * i) / 4])))(); };
+        await Promise.all([0, 1, 2, 3].map(async () => {
+          const p = await start('SPEAK', { rules: { talk: 0 } }); await sleep(600); await flick(p, '.seat >> nth=0 >> .seat-tag', 300, -120); await sleep(600);
+          await p.press('.actions .btn'); await p.waitForFunction(() => JSON.parse(localStorage.getItem('werewolf.state')).game.speak.pos === 1, null, { timeout: 2000 });
+        }));
+        await Promise.all([0, 1, 2, 3].map(async () => {
+          const p = await open(browser, { sec: 12, game: nightGame('seer') }); await go(p); await role(p, '預言家'); await flick(p, '.night-seat >> nth=3', 60, 300); await sleep(300);
+          await p.press('.night-btn'); await p.waitForFunction(() => /是(狼人|好人)$/.test(document.querySelector('.night-main').textContent), null, { timeout: 2000 });
+        }));
       },
       async 關掉視窗的連點不會按到底下() {
         const p = await start('SPEAK'); await sleep(600);

@@ -1694,6 +1694,9 @@ html[data-muted] .mute-tag {
   cursor: pointer;
 }
 
+/* 「忘記身分」選名字是用點的，不是一碰就算 */
+.peek .vote-btn { touch-action: manipulation; }
+
 .vote-num {
   font-size: var(--num, 40px);
   font-weight: 700;
