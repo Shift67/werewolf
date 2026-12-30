@@ -1,6 +1,6 @@
 // 天黑前的檢查：晚上全靠主持人的聲音，聽不到就先停下來處理，不要讓大家閉著眼睛乾等。
 
-import { h, choose } from './dom.js';
+import { h, choose, phrases } from './dom.js';
 import { getContext } from '../audio.js';
 import { loadVoice, voiceProgress, voiceReady } from '../voice.js';
 
@@ -21,8 +21,9 @@ function ask({ running }) {
   let timer = 0;
   const paint = () => {
     const { done, total } = voiceProgress();
-    if (!running) line.textContent = '點「再試一次」。還是不行，就把這一頁關掉重開，這一局不會不見。';
-    else line.textContent = total ? `語音 ${done} / ${total} 句，好了會自動開始。` : '還連不上網路，語音沒有載到。';
+    const text = !running ? '點「再試一次」。還是不行，就把這一頁關掉重開，這一局不會不見。'
+      : total ? `語音 ${done} / ${total} 句，好了會自動開始。` : '還連不上網路，語音沒有載到。';
+    if (line.textContent !== text) line.replaceChildren(phrases(text));
   };
   paint();
   return choose({

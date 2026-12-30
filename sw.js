@@ -69,7 +69,7 @@ const fresh = (f) => new Request(f, { cache: 'no-cache' });
 async function saveExact(cache, f) {
   const res = await fetch(fresh(`${f}?${CACHE}`));
   if (!res.ok) throw new Error(`載不到 ${f}`);
-  await cache.put(f, new Response(res.body, res));
+  await cache.put(f, new Response(await res.arrayBuffer(), { headers: res.headers }));
 }
 
 /** 語音檔照 voice-lines.json 展開，改台詞時不用再改這裡。 */

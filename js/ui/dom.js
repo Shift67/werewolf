@@ -26,6 +26,12 @@ export function h(tag, props, ...kids) {
   return el;
 }
 
+/** 一句話照標點分段：太長要換行時，在標點後面換，不會把一個詞拆成兩半。 */
+export function phrases(text) {
+  const parts = text.match(/[^，。：？！]*[，。：？！]+|[^，。：？！]+$/g) || [];
+  return h('span', null, parts.map((t) => h('span', { class: 'phrase' }, t)));
+}
+
 /**
  * 整頁的底色：home 首頁（上面是黑的）、dark 傳平板、black 晚上、wolf 狼人贏，不給就是白天。
  * 瀏覽器的工具列也跟著變，晚上才不會有一條白的在發亮。
@@ -96,7 +102,7 @@ export function choose({ title, body, choices, dismissable = true, onOpen = null
     }, c.label));
     const panel = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('p', { class: 'dialog-title' }, title),
-      body ? h(body instanceof Node ? 'div' : 'p', { class: 'dialog-body' }, body) : null,
+      body ? h(body instanceof Node ? 'div' : 'p', { class: 'dialog-body' }, body instanceof Node ? body : phrases(body)) : null,
       h('div', { class: `dialog-actions${choices.length > 2 ? ' stacked' : ''}` }, btns));
     const wrap = h('div', {
       class: 'overlay',

@@ -297,6 +297,9 @@ html[data-muted] .mute-tag {
 }
 
 /* 主持人的大字幕。高度固定，換句子時版面不會跳。 */
+/* 一句話裡的一段：換行只會在段和段之間 */
+.phrase { display: inline-block; }
+
 .caption {
   flex: none;
   display: flex;

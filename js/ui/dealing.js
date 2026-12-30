@@ -6,7 +6,7 @@
 // - 沒有按住看過，「看好了，傳給下一位」不會出現；按下後不能返回。
 // - 傳給下一位之前，先全黑 0.6 秒，避免下一個人看到殘影。
 
-import { h, topbar, nameStyle, setStage } from './dom.js';
+import { h, phrases, topbar, nameStyle, setStage } from './dom.js';
 import { seatDots } from './seatmap.js';
 import { createTable } from './table.js';
 import { createNote } from './note.js';
@@ -145,13 +145,13 @@ export function mount(root, ctx) {
       if (ok && root.contains(go)) ctx.actions.startNight();
       else go.disabled = false;
     });
-    const hint = h('p', { class: 'ring-hint' }, '把號碼轉向每個人，不對就拖動名字。坐好了再按。');
+    const hint = h('p', { class: 'ring-hint' }, phrases('把號碼轉向每個人，不對就拖動名字。坐好了再按。'));
     root.append(topbar(ctx, progress(g)), cap.el, table.el, hint, h('div', { class: 'actions actions-row' }, again, go));
     paint();
     sayLines(['ready']);
     // 這台裝置沒辦法保持螢幕亮著，晚上會自己鎖起來，先說清楚怎麼關
     const warn = setTimeout(() => {
-      if (!staysAwake()) hint.textContent = '這台裝置可能會自己鎖螢幕。先到「設定」把「自動鎖定」改成「永不」，玩完再改回來。';
+      if (!staysAwake()) hint.replaceChildren(phrases('這台裝置可能會自己鎖螢幕。先到「設定」把「自動鎖定」改成「永不」，玩完再改回來。'));
     }, 1500);
     done = { destroy() { clearTimeout(warn); cap.destroy(); table.destroy(); stopVoice(); } };
   }

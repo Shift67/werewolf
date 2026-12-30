@@ -8,10 +8,13 @@
 //   home    首頁：人數、狼人、牌、名字、試聽、玩法說明
 //   bugs    修過的問題：選單卡死、連點跳過人、發身分後忘記身分
 //   offline 裝好之後斷網，還能打開並念出語音；別的遊戲的快取不能被刪
+//   update  有新版：停在首頁自己換好；遊戲中不動，回到首頁才換
 // 整局流程在 robot.cjs，每個畫面的排版在 shots.cjs。
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const http = require('node:http');
+const fs = require('node:fs');
 const { SIZES, save, sleep, go } = require('./scenes.cjs');
 
 const MODE = process.argv[2] || 'all';
@@ -386,6 +389,32 @@ const TESTS = {
     assert.ok(await p.evaluate(() => document.fonts.check('700 100px "LXGW WenKai TC"', '鑫狼')), '斷網後少見的字沒有字型');
     assert.deepEqual(errors, []);
     return `斷網後可以打開並開始，語音 ${r.voice} 句、字型 ${r.font} 個都在快取裡`;
+  },
+  async update(browser) { // 自己開一個伺服器，把版本號換掉，當成又上線了一版
+    let fake = null;
+    const TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+    const server = http.createServer((q, s) => {
+      const f = path.join(__dirname, '..', q.url.split('?')[0].replace(/\/$/, '/index.html'));
+      let body; try { body = fs.readFileSync(f); } catch { s.writeHead(404); s.end(); return; }
+      if (fake && /(sw|version)\.js$/.test(f)) body = String(body).replace(/(werewolf-v|VERSION = ')[\d.]+/, `$1${fake}`);
+      s.writeHead(200, { 'content-type': TYPE[path.extname(f)] || 'application/octet-stream', 'cache-control': 'max-age=600' }); s.end(body);
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const p = await (await browser.newContext()).newPage(); const errors = []; p.on('pageerror', (e) => errors.push(String(e)));
+      const foot = (v) => p.waitForFunction((x) => document.querySelector('.credit')?.textContent.includes(`v${x}`), v, { timeout: 15000 });
+      const publish = (v) => { fake = v; return p.evaluate(async () => { (await navigator.serviceWorker.getRegistration()).update(); }); };
+      const saved = (v) => p.waitForFunction(async (x) => (await caches.keys()).join() === `werewolf-v${x}` && navigator.serviceWorker.controller?.state === 'activated', v, { timeout: 15000 });
+      await p.goto(`http://127.0.0.1:${server.address().port}/`); await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15000 });
+      await p.reload(); await sleep(500); await publish('98.1'); await foot('98.1'); // 停在首頁：自己換好
+      await sleep(800); await p.click('.start-bar .btn'); await p.waitForSelector('.handoff-num', { timeout: 6000 }); await p.evaluate(() => { window.__same = 1; });
+      await publish('98.2'); await saved('98.2'); await sleep(500);
+      assert.equal(await p.evaluate(() => window.__same), 1, '遊戲中被重新載入了');
+      await p.click('.menu-btn'); await p.click('text=回設定'); await sleep(400); await p.click('.dialog .btn-primary'); await foot('98.2');
+      assert.equal(await p.evaluate(() => window.__same), undefined); await sleep(500);
+      await p.click('.start-bar .btn'); await p.waitForSelector('.handoff-num', { timeout: 6000 }); assert.deepEqual(errors, []);
+      return '停在首頁會自己換成新版，遊戲中不會被打斷，回首頁才換';
+    } finally { server.closeAllConnections?.(); server.close(); }
   },
 };
 

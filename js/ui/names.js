@@ -37,6 +37,7 @@ export function createNames({ getNames, setName, commit, reorder }) {
       value: name,
       autocomplete: 'off',
       autocapitalize: 'off',
+      autocorrect: 'off',
       spellcheck: 'false',
       enterkeyhint: i === n - 1 ? 'done' : 'next',
       'aria-label': `第 ${i + 1} 位的名字`,

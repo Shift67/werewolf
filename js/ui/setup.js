@@ -80,7 +80,7 @@ export function mount(root, ctx) {
       const { running } = await ctx.unlock();
       setForced(true); // 就算白天靜音過，試聽也要有聲音
       if (running) await sayLines(['test']);
-      else cap.el.textContent = '現在發不出聲音。把這一頁關掉重開，再試一次。';
+      else cap.set('現在發不出聲音。把這一頁關掉重開，再試一次。');
       setForced(false);
       testBtn.disabled = false;
     },

@@ -106,7 +106,8 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
     [WOLF](b) {
       const g = game();
       if (isSafeNight(g.rules, g.round)) {
-        b.paint({ lines: ['第一晚不殺人', '認一下同伴'] });
+        const alone = g.players.filter((p) => p.role === WOLF).length === 1;
+        b.paint({ lines: ['第一晚不殺人', alone ? '這局只有你一個狼人' : '認一下同伴'] });
         return;
       }
       const t = g.night.wolfTarget;

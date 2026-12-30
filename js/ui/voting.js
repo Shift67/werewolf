@@ -111,8 +111,8 @@ export function mount(root, ctx) {
 
   const showHint = () => {
     if (talking) return;
-    cap.el.textContent = pending ? '馬上開票，要改現在按「收回上一票」'
-      : game().vote.restrict ? '只能投平票的人，點一下就算一票' : '點你要投的人，點一下就算一票';
+    cap.set(pending ? '馬上開票，要改現在按「收回上一票」'
+      : game().vote.restrict ? '只能投平票的人，點一下就算一票' : '點你要投的人，點一下就算一票');
   };
 
   function voteKey(g) {

@@ -52,6 +52,7 @@ let lastScreen = null;
 let turnKey = ''; // 現在是哪個畫面、輪到第幾位
 let turnAt = -1e9; // 什麼時候換的，用來擋連點
 let blockedAt = -1e9; // 上一次擋掉的點擊
+let newer = false; // 新版已經下載好，等著換
 
 // 所有動作都包一層：萬一有例外，畫面重畫一次，不讓 app 卡死。
 // 不印錯誤內容，避免 console 洩漏晚上的事。
@@ -150,6 +151,7 @@ function render({ force = false, options = {} } = {}) {
   lastScreen = s.screen;
   current = { screen: s.screen, el, view: {} };
   current.view = VIEWS[s.screen].mount(el, ctx, s, { arrived, ...options }) || {};
+  swapVersion();
 }
 
 /** 遊戲中調過的座位也存回設定，之後回首頁再開一局，不用重排一次。 */
@@ -224,19 +226,20 @@ function showGate() {
     ]));
 }
 
+/** 有新版、人在首頁、手上沒有在做什麼：重新載入一次就換好。遊戲中不動，回到首頁再換。 */
+function swapVersion() {
+  if (!newer || gate || store.get().screen !== 'SETUP') return;
+  if (document.querySelector('.curtain, .overlay, .sheet, .fold[open], .dragging') || document.activeElement?.matches('textarea')) return;
+  newer = false;
+  window.location.reload();
+}
+
 /** 離線可玩：第一次打開後把所有檔案（包含語音）存起來。 */
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
-  // 有新版而且還停在首頁：自己重新載入一次就換好。遊戲中不動，下次打開再換。
-  if (!navigator.serviceWorker.controller) return;
-  let done = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    const busy = document.querySelector('.curtain, .overlay, .sheet, .fold[open]') || document.activeElement?.matches('textarea');
-    if (done || busy || gate || store.get().screen !== 'SETUP') return;
-    done = true;
-    window.location.reload();
-  });
+  if (!navigator.serviceWorker.controller) return; // 第一次打開，本來就是最新的
+  navigator.serviceWorker.addEventListener('controllerchange', () => { newer = true; swapVersion(); });
 }
 
 /**
