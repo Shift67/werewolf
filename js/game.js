@@ -23,7 +23,15 @@ export const ROLE_DESC = {
   [WOLF]: '每晚選一個好人讓他出局',
   [SEER]: '每晚查一個人是不是狼人',
   [WITCH]: '解藥和毒藥整局各用一次',
-  [VILLAGER]: '沒有技能靠發言找出狼人',
+  [VILLAGER]: '沒有技能，靠發言找狼人',
+};
+
+// 首頁的牌和玩法說明用的介紹，可以比較長。
+export const ROLE_DETAIL = {
+  [WOLF]: '每晚選一個人讓他出局。同伴一起睜眼，用手勢討論，不要出聲。白天要裝成好人。',
+  [SEER]: '每晚查一個人，平板會告訴你他是狼人還是好人。',
+  [WITCH]: '解藥救當晚被殺的人，毒藥讓一個人出局。整局各用一次，同一晚只能用一瓶。',
+  [VILLAGER]: '沒有技能，靠聽大家發言和投票，把狼人找出來。',
 };
 
 /** 畫面上和語音念的號碼：座位從 1 開始。 */
@@ -188,6 +196,15 @@ export function validAngles(angles, n) {
     ? angles.map(normAngle) : evenAngles(n);
 }
 
+/** 幾個人坐的平均方向，晚上中間的字朝這邊轉。剛好互相抵銷（例如坐對面）就朝第一個人。 */
+export function facing(angles, ids) {
+  const rad = ids.map((id) => (angles[id] * Math.PI) / 180);
+  const x = rad.reduce((s, t) => s + Math.sin(t), 0);
+  const y = rad.reduce((s, t) => s + Math.cos(t), 0);
+  if (Math.hypot(x, y) < ids.length * 0.35) return normAngle(angles[ids[0]]);
+  return normAngle((Math.atan2(x, y) * 180) / Math.PI);
+}
+
 export function alivePlayers(players) {
   return players.filter((p) => p.alive);
 }
@@ -310,6 +327,30 @@ export function nightStory(game, entry) {
   ];
 }
 
+/** 結果頁：這一晚的結果。 */
+export function nightResult(entry) {
+  const dead = nightDeaths(entry).map((d) => `${num(d.id)} 號`);
+  return dead.length ? `${dead.join('、')}出局` : '平安夜';
+}
+
+/** 結果頁的投票經過。entry 是 dayLog 的一筆：lines 是 [誰幾票, 誰投的]，票多的在前面。 */
+export function dayStory(entry) {
+  const got = new Map();
+  for (const { voter, target } of entry.ballots) got.set(target, [...(got.get(target) || []), voter]);
+  const who = (voters) => `${voters.map(num).join('、')} 號`;
+  const lines = [...got].filter(([id]) => id !== null)
+    .sort((a, b) => b[1].length - a[1].length || a[0] - b[0])
+    .map(([id, voters]) => [`${num(id)} 號 ${voters.length} 票`, who(voters)]);
+  if (got.has(null)) lines.push([`棄票 ${got.get(null).length} 票`, who(got.get(null))]);
+  const end = {
+    out: () => `${num(entry.id)} 號出局`,
+    tie: () => '平票，再投一次',
+    tie_again: () => '又平票，沒有人出局',
+    nobody: () => '全部棄票，沒有人出局',
+  }[entry.kind]();
+  return { title: entry.again ? '重新投票' : '投票', lines, end };
+}
+
 /** 今晚要叫哪些角色。公開身分、而且大家已經看到他出局的角色才跳過。 */
 export function nightPhases(game) {
   return [WOLF, WITCH, SEER].filter((role) => (
@@ -322,8 +363,8 @@ export function voteChoices(players, restrict = null) {
   return alivePlayers(players).map((p) => p.id).filter((id) => !restrict || restrict.includes(id));
 }
 
-/** 投票的顏色：高彩度，每一票隨機一個，連續兩票不會同色。 */
-export const VOTE_COLORS = ['#FF6A00', '#FF2E88', '#8B3DFF', '#00B8D9', '#6CC800', '#2F4BFF', '#FFB800', '#00C26F', '#FF3D3D', '#C21DFF'];
+/** 投票的顏色：高彩度，每一票隨機一個，連續兩票不會同色。沒有紅色，紅色只代表狼人。 */
+export const VOTE_COLORS = ['#FF6A00', '#FF2E88', '#8B3DFF', '#00B8D9', '#6CC800', '#2F4BFF', '#FFB800', '#00C26F', '#00A3FF', '#C21DFF'];
 
 export function pickVoteColor(prev = null, randInt = cryptoRandomInt) {
   const pool = VOTE_COLORS.filter((c) => c !== prev);

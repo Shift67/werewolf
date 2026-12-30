@@ -1,9 +1,9 @@
 // 重新產生主畫面圖示和分享預覽圖：先開 python3 -m http.server 8765，再 node scripts/build-icons.cjs
-// 圖案是「闔眼」：黑底中間一道打開的縫，裡面一個鈷藍圓點（桌上的平板）。
+// 圖案是半夜睜開的眼睛：黑底、白色眼白、狼人紅的瞳孔，跟首頁一樣。
 const { chromium } = require('playwright');
 
-const eye = (w) => `<svg width="${w}" viewBox="0 0 100 100"><path d="M8 50Q50 8 92 50Q50 92 8 50Z" fill="#fff"/><circle cx="50" cy="50" r="13" fill="#2F4BFF"/></svg>`;
-const page = (body, extra = '') => `<link rel="stylesheet" href="http://127.0.0.1:8765/css/style.css"><style>body{margin:0;min-height:0;height:100vh;background:#111;display:flex;align-items:center;justify-content:center;${extra}}svg{display:block}</style>${body}`;
+const eye = (w) => `<svg width="${w}" viewBox="0 0 100 100"><path d="M8 50Q50 8 92 50Q50 92 8 50Z" fill="#fff"/><circle cx="50" cy="50" r="13" fill="#D8231C"/></svg>`;
+const page = (body, extra = '') => `<link rel="stylesheet" href="http://127.0.0.1:8765/css/fonts.css"><link rel="stylesheet" href="http://127.0.0.1:8765/css/style.css"><style>body{margin:0;min-height:0;height:100vh;background:#111;display:flex;align-items:center;justify-content:center;${extra}}svg{display:block}</style>${body}`;
 
 (async () => {
   const b = await chromium.launch();

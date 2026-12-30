@@ -57,6 +57,16 @@ export const AMBIENT_CUTOFF = 3000;
 // 白天連續播兩句時，中間停多久（毫秒）。調高：念得比較從容。
 export const LINE_GAP_MS = 250;
 
+// 白天點按鈕的聲音大小，0 到 1，0 是沒有。晚上永遠沒有。調高：回饋明顯，但多人輪流按會吵。
+export const TAP_VOLUME = 0.5;
+
+// 天黑前最多先等聲音準備多久（毫秒），還沒好就跳出提醒。調高：比較少看到提醒，但網路慢時按了要等。
+export const SOUND_WAIT_MS = 1500;
+
+// 語音檔下載失敗時一共試幾次，每次多等這麼久再試（毫秒）。調高：網路不穩時比較補得齊，但要等更久。
+export const FETCH_TRIES = 4;
+export const FETCH_RETRY_MS = 700;
+
 // 語音檔載不到時，用字數估計一句要念多久（毫秒）：每個字 + 固定。調高：等比較久才往下走。
 export const FALLBACK_CHAR_MS = 280;
 export const FALLBACK_BASE_MS = 900;
@@ -73,6 +83,9 @@ export const TAP_GUARD_MS = 450;
 // 調高：每個人講得比較完整，但一輪會很久。時間到只會提醒，不會自動換人。
 export const TALK_OPTIONS = [30, 60, 90, 0];
 export const TALK_DEFAULT = 60;
+
+// 發言剩幾秒開始滴答，0 是不要。調高：催得比較早。
+export const TICK_SECONDS = 5;
 
 // 遊戲中拖動座位時，兩個人最少要隔幾度。調高：名字比較不會疊在一起，但能拖的範圍變小。
 export const SEAT_GAP_DEG = 12;

@@ -3,13 +3,15 @@
 import { createStore, IN_GAME } from './state.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { cleanName } from './game.js';
-import { initAudio, setInterruptHandler, setSoundMuted, getContext } from './audio.js';
+import { initAudio, wakeAudio, warmTap, playSound, setInterruptHandler, setSoundMuted, getContext } from './audio.js';
 import { loadVoice, unlockVoice, stopVoice, setMuted } from './voice.js';
-import { installGuards, keepAwake } from './device.js';
+import { installGuards, keepAwake, primeAwake } from './device.js';
 import { TAP_GUARD_MS } from './config.js';
-import { h } from './ui/dom.js';
+import { h, confirm, setStage } from './ui/dom.js';
 import { openMenu, closeMenu } from './ui/menu.js';
+import { closeHowto } from './ui/howto.js';
 import { closePeek } from './ui/peek.js';
+import { ensureSound } from './ui/soundcheck.js';
 import * as setupUI from './ui/setup.js';
 import * as dealingUI from './ui/dealing.js';
 import * as nightUI from './ui/night.js';
@@ -33,6 +35,10 @@ const VIEWS = {
 
 // 這些畫面被打斷時整個收掉，回來只剩「繼續」
 const GUARDED = new Set(['NIGHT', 'DAWN']);
+// 這些畫面有自己的進場，不再整頁淡入，免得閃一下
+const OWN_ENTRANCE = new Set(['DEALING', 'NIGHT', 'DAWN', 'RESULT']);
+// 這些畫面不是剛好一頁：首頁和結果可以捲動，晚上和天亮自己排版
+const OWN_LAYOUT = new Set(['SETUP', 'NIGHT', 'DAWN', 'RESULT']);
 
 const root = document.getElementById('app');
 const store = createStore();
@@ -62,6 +68,8 @@ const actions = new Proxy(store.actions, {
   },
 });
 
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
 // 紙紋和印章遮罩：發身分前一定要先載好，否則第一個人的卡片可能少了紙紋，和後面的人看起來不一樣
 const texturesReady = Promise.all(['img/paper-noise.png', 'img/stamp-mask.png'].map((src) => {
   const img = new Image();
@@ -69,22 +77,29 @@ const texturesReady = Promise.all(['img/paper-noise.png', 'img/stamp-mask.png'].
   return (img.decode ? img.decode() : Promise.resolve()).catch(() => {});
 }));
 
+/** 名字要用到的字型：比較少見的字放在另一個檔案，用到才下載。 */
+const fontsReady = (text) => Promise.all(['700 100px "LXGW WenKai TC"', '400 20px "Noto Sans TC"', '700 20px "Noto Sans TC"']
+  .map((f) => document.fonts?.load(f, text).catch(() => {})));
+
 function applyMute() {
   setMuted(settings.muted);
   setSoundMuted(settings.muted);
+  document.documentElement.toggleAttribute('data-muted', settings.muted);
 }
 
 const ctx = {
   store,
   actions,
-  texturesReady: () => Promise.race([texturesReady, new Promise((r) => setTimeout(r, 2000))]),
+  /** 發身分前要準備好的東西：紙紋、名字的字型。最多等 2 秒，不會卡住。 */
+  assetsReady: (names) => Promise.race([Promise.all([texturesReady, fontsReady(names.join(''))]), wait(2000)]),
   getSettings: () => settings,
   saveSettings: (s) => { settings = s; saveSettings(s); },
   soundOn: () => !settings.muted,
   isMuted: () => settings.muted,
   setMuted: (v) => { settings.muted = v; saveSettings(settings); applyMute(); },
   openMenu: () => openMenu(ctx),
-  unlock: () => unlockVoice(),
+  /** 在點擊當下呼叫：解鎖聲音，回傳 { running, ready }。 */
+  unlock: () => { primeAwake(); return unlockVoice(); },
   interrupt,
   takePrevious: () => { const el = previous; previous = null; return el; },
 
@@ -100,7 +115,7 @@ const ctx = {
   },
 
   replay() {
-    initAudio();
+    ctx.unlock();
     actions.replay();
   },
 };
@@ -119,9 +134,9 @@ function render({ force = false, options = {} } = {}) {
   current?.view.destroy?.();
   // 只有白天的畫面可以留下來做闔眼動畫
   previous = s.screen === 'NIGHT' && current ? current.el : null;
-  // 天黑、天亮、發身分有自己的進場，不再整頁淡入，免得閃一下
-  const fade = ['DEALING', 'NIGHT', 'DAWN'].includes(s.screen) ? '' : ' fade-in';
-  const el = h('main', { class: `screen screen-${s.screen.toLowerCase()}${fade}` });
+  const el = h('main', {
+    class: `screen screen-${s.screen.toLowerCase()}${OWN_ENTRANCE.has(s.screen) ? '' : ' fade-in'}${OWN_LAYOUT.has(s.screen) ? '' : ' frame'}`,
+  });
   root.replaceChildren(el);
   window.scrollTo(0, 0);
   const arrived = lastScreen !== null && lastScreen !== s.screen;
@@ -142,6 +157,7 @@ function interrupt() {
   if (!GUARDED.has(screen)) return;
   current?.view.destroy?.();
   current = null;
+  closeHowto();
   document.querySelectorAll('.overlay').forEach((x) => x.remove());
   showGate();
 }
@@ -154,6 +170,7 @@ function showGate() {
   gate = true;
   const { screen, game } = store.get();
   const guarded = GUARDED.has(screen);
+  setStage(guarded ? 'black' : null);
   let busy = false;
   const go = h('button', {
     type: 'button',
@@ -163,26 +180,29 @@ function showGate() {
       busy = true;
       go.disabled = true;
       gateBroken = false;
-      await unlockVoice();
-      if (gateBroken || document.visibilityState !== 'visible') { busy = false; go.disabled = false; return; }
+      // 晚上和天亮全靠主持人的聲音，聽不到就先停在這裡
+      const ok = guarded ? await ensureSound(ctx) : (ctx.unlock(), true);
+      if (!ok || gateBroken || document.visibilityState !== 'visible') { busy = false; go.disabled = false; return; }
       gate = false;
-      delete document.documentElement.dataset.stage;
+      setStage();
       actions.resume();
       render({ force: true, options: screen === 'NIGHT' ? { from: game.night.phase } : {} });
     },
   }, '繼續');
-  if (guarded) document.documentElement.dataset.stage = 'black';
-  root.replaceChildren(h('main', { class: `screen screen-resume${guarded ? ' is-black' : ''}` },
+  const quit = async () => {
+    const ok = await confirm({ title: '放棄這一局？', body: '會回到設定，不會公布身分。', ok: '放棄' });
+    if (!ok || !gate) return;
+    gate = false;
+    actions.abandon();
+    render({ force: true });
+  };
+  root.replaceChildren(h('main', { class: `screen frame screen-resume${guarded ? ' is-black' : ''}` },
     guarded ? h('div', { class: 'stage' }, go) : [
       h('div', { class: 'stage handoff' },
         h('p', { class: 'done-title' }, '有一局還沒玩完'),
-        h('p', { class: 'done-sub' }, '要繼續嗎？')),
+        h('p', { class: 'done-sub' }, game.round ? `第 ${game.round} 天，還有 ${game.players.filter((p) => p.alive).length} 個人` : '正在看身分')),
       h('div', { class: 'actions actions-row' },
-        h('button', {
-          type: 'button',
-          class: 'btn',
-          onClick: () => { gate = false; actions.abandon(); render({ force: true }); },
-        }, '放棄'),
+        h('button', { type: 'button', class: 'btn', onClick: quit }, '放棄'),
         go),
     ]));
 }
@@ -195,7 +215,7 @@ function registerServiceWorker() {
   if (!navigator.serviceWorker.controller) return;
   let done = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    const busy = document.querySelector('.curtain, .overlay, .fold[open]') || document.activeElement?.matches('textarea');
+    const busy = document.querySelector('.curtain, .overlay, .sheet, .fold[open]') || document.activeElement?.matches('textarea');
     if (done || busy || gate || store.get().screen !== 'SETUP') return;
     done = true;
     window.location.reload();
@@ -206,22 +226,38 @@ function registerServiceWorker() {
 function installTapGuard() {
   document.addEventListener('click', (e) => {
     if (gate || performance.now() - turnAt > TAP_GUARD_MS) return;
-    if (!(e.target instanceof Element) || !e.target.closest('#app .actions, #app .result-actions')) return;
+    if (!(e.target instanceof Element) || !e.target.closest('#app .actions, #app .result-actions, #app .start-bar')) return;
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation();
+  }, true);
+}
+
+/** 白天點按鈕有很輕的一聲。晚上一律沒有：閉著眼睛的人聽到，就知道有人在點。 */
+function installTapSound() {
+  document.addEventListener('click', (e) => {
+    const { screen } = store.get();
+    if (screen === 'NIGHT' || (gate && GUARDED.has(screen))) return;
+    const btn = e.target instanceof Element ? e.target.closest('button, summary') : null;
+    if (!btn) return;
+    if (screen === 'SETUP') warmTap();
+    if (btn.dataset.ownSound == null) playSound('tap');
   }, true);
 }
 
 function boot() {
   installGuards();
   installTapGuard();
+  installTapSound();
   registerServiceWorker();
   loadVoice();
   applyMute();
-  document.fonts?.load('700 100px "LXGW WenKai TC"', '狼人預言家女巫平民').catch(() => {});
+  fontsReady('狼人預言家女巫平民祕');
 
   setInterruptHandler(interrupt);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') interrupt(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') interrupt();
+    else wakeAudio(); // 不一定叫得醒，叫不醒就等下一次點擊
+  });
   window.addEventListener('pagehide', interrupt);
   // 白天被打斷後聲音可能睡著了，下一次點擊時叫醒
   document.addEventListener('click', () => {

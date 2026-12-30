@@ -1,4 +1,4 @@
-// 共用的小工具：建立元素、頂部列、確認視窗。
+// 共用的小工具：建立元素、頂部列、確認視窗、整頁底色。
 
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -26,20 +26,29 @@ export function h(tag, props, ...kids) {
   return el;
 }
 
-export function button(label, onClick, cls = 'btn') {
-  return h('button', { type: 'button', class: cls, onClick }, label);
+/**
+ * 整頁的底色：home 首頁（上面是黑的）、dark 傳平板、black 晚上、wolf 狼人贏，不給就是白天。
+ * 瀏覽器的工具列也跟著變，晚上才不會有一條白的在發亮。
+ */
+export function setStage(stage = null) {
+  const root = document.documentElement;
+  if (stage) root.dataset.stage = stage;
+  else delete root.dataset.stage;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).backgroundColor);
 }
 
 /** 遊戲中畫面的頂部列：左邊放進度或輪數，右邊固定是「選單」。 */
 export function topbar(ctx, left) {
   return h('header', { class: 'topbar' },
     h('div', { class: 'topbar-left' }, left),
+    h('span', { class: 'mute-tag' }, '主持人靜音中'),
     h('button', {
       type: 'button',
       class: 'menu-btn',
+      'aria-label': '選單',
       'aria-haspopup': 'dialog',
       onClick: () => ctx.openMenu(),
-    }, h('span', { class: 'menu-icon', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), '選單'));
+    }, h('span', { class: 'menu-icon', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', { class: 'menu-btn-text' }, '選單')));
 }
 
 /** 名字字數決定字級，長名字自動縮小，不讓排版跑掉。 */
@@ -56,12 +65,16 @@ export function closeDialogs() {
   for (const close of [...openDialogs]) close(null);
 }
 
+const DOUBLE_TAP_MS = 300; // 視窗剛跳出來的這段時間，按鈕先不算，免得連點直接選下去
+
 /**
  * 視窗。choices：[{ label, value, primary }]，回傳被選的 value；點背景或按 Esc 回傳 null。
+ * onOpen(close)：視窗打開後呼叫，可以自己決定什麼時候關。
  */
-export function choose({ title, body, choices, dismissable = true }) {
+export function choose({ title, body, choices, dismissable = true, onOpen = null }) {
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
+    const openedAt = performance.now();
     let done = false;
     const close = (v) => {
       if (done) return;
@@ -72,27 +85,29 @@ export function choose({ title, body, choices, dismissable = true }) {
       if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus({ preventScroll: true });
       resolve(v);
     };
+    const tap = (v) => { if (performance.now() - openedAt > DOUBLE_TAP_MS) close(v); };
     const onKey = (e) => {
       if (e.key === 'Escape' && dismissable) { e.preventDefault(); close(null); }
     };
     const btns = choices.map((c) => h('button', {
       type: 'button',
       class: c.primary ? 'btn btn-primary' : 'btn',
-      onClick: () => close(c.value),
+      onClick: () => tap(c.value),
     }, c.label));
     const panel = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('p', { class: 'dialog-title' }, title),
-      body ? h('p', { class: 'dialog-body' }, body) : null,
+      body ? h(body instanceof Node ? 'div' : 'p', { class: 'dialog-body' }, body) : null,
       h('div', { class: `dialog-actions${choices.length > 2 ? ' stacked' : ''}` }, btns));
     const wrap = h('div', {
       class: 'overlay',
-      onClick: (e) => { if (e.target === wrap && dismissable) close(null); },
+      onClick: (e) => { if (e.target === wrap && dismissable) tap(null); },
     }, panel);
     document.addEventListener('keydown', onKey, true);
     document.body.append(wrap);
     openDialogs.add(close);
     const first = btns.find((b) => b.classList.contains('btn-primary')) || btns[0];
     first?.focus({ preventScroll: true });
+    onOpen?.(close);
   });
 }
 

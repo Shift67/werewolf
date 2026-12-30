@@ -4,6 +4,7 @@
 
 import { h, nameStyle } from './dom.js';
 import { createNote } from './note.js';
+import { keepFit, nameLabel } from './namegrid.js';
 import { BLACKOUT_MS } from '../config.js';
 import { num } from '../game.js';
 
@@ -16,9 +17,10 @@ export function closePeek() {
 export function openPeek(ctx) {
   closePeek();
   const { players } = ctx.store.get().game;
-  const el = h('div', { class: 'peek', role: 'dialog', 'aria-modal': 'true', 'aria-label': '忘記身分' });
+  const el = h('div', { class: 'peek frame', role: 'dialog', 'aria-modal': 'true', 'aria-label': '忘記身分' });
   let note = null;
   let timer = 0;
+  let stopFit = null;
   const show = (dark, ...kids) => {
     note?.destroy();
     note = null;
@@ -27,18 +29,20 @@ export function openPeek(ctx) {
   };
   dispose = () => {
     clearTimeout(timer);
+    stopFit?.();
     note?.destroy();
     el.remove();
     dispose = null;
   };
 
+  const grid = h('div', { class: 'vote-grid' }, players.map((p) => h('button', {
+    type: 'button', class: 'vote-btn', onClick: () => handoff(p),
+  }, nameLabel(p))));
+
   function pick() {
     show(false,
-      h('div', { class: 'stage vote' },
-        h('p', { class: 'screen-title' }, '你是誰？'),
-        h('div', { class: `vote-grid${players.length > 6 ? ' many' : ''}` }, players.map((p) => h('button', {
-          type: 'button', class: 'vote-btn', onClick: () => handoff(p),
-        }, h('span', { class: 'vote-num' }, String(num(p.id))), h('span', { class: 'vote-name' }, p.name))))),
+      h('p', { class: 'caption' }, '你是誰？'),
+      h('div', { class: 'stage vote' }, grid),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn btn-block', onClick: closePeek }, '取消')));
   }
 
@@ -65,6 +69,7 @@ export function openPeek(ctx) {
     note = n;
   }
 
-  pick();
   document.body.append(el);
+  pick();
+  stopFit = keepFit(grid);
 }

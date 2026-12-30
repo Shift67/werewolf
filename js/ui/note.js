@@ -4,10 +4,12 @@
 // - 四種身分的卡片在打開前完全一樣：同一個 DOM 結構、同樣的尺寸、文字、紙紋、動畫時間。
 // - 打開後的版面也一樣：字級固定，說明都是一行、一樣多字。
 // - 不顯示同伴是誰，狼人晚上自己認。
+// - 四張圖都是黑加藍，不能因為是狼人就用紅色：旁邊的人遠遠瞄到一塊紅，就知道他是狼人。
 // - 沒有 3D 翻轉：正面、背面是疊在同一位置的兩層，用 visibility 切換，背面用 clip-path 從摺痕展開。
 // - 手指放開、移出卡片、pointercancel、切到背景、視窗失焦 → 立刻蓋回（0ms）。
 
 import { h } from './dom.js';
+import { roleArt } from './roleart.js';
 import { ROLE_LABEL, ROLE_DESC } from '../game.js';
 import { playSound } from '../audio.js';
 
@@ -19,6 +21,7 @@ export function createNote(ctx, player, onOpen = () => {}) {
   const back = h('div', { class: 'note-face note-back paper-grain', 'aria-hidden': 'true' },
     h('span', { class: 'note-crease', 'aria-hidden': 'true' }),
     h('div', { class: 'note-content' },
+      roleArt(player.role),
       h('p', { class: 'note-word' }, ROLE_LABEL[player.role]),
       h('p', { class: 'note-sub' }, ROLE_DESC[player.role])));
   const front = h('div', { class: 'note-face note-front' },

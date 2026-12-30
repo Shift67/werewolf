@@ -16,13 +16,16 @@ for (const line of md.split('\n')) {
   else if (line.startsWith('- ') && parsed.length) parsed.at(-1).items.push(line.slice(2).trim());
 }
 if (JSON.stringify(parsed) !== JSON.stringify(CHANGELOG)) fail('CHANGELOG.md 和畫面上的更新紀錄不一致');
-// 離線快取：版本要一致，每個程式檔都要列進去
+// 離線快取：版本要一致，每個檔案都要列進去；程式檔也要先預載，第一次打開才快
 const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 if (!sw.includes(`'werewolf-v${VERSION}'`)) fail('sw.js 的快取版本沒有更新');
-for (const dir of ['js', 'js/ui']) {
-  for (const f of readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((x) => x.endsWith('.js'))) {
+for (const [dir, ext] of [['js', '.js'], ['js/ui', '.js'], ['css', '.css'], ['fonts', '.woff2'], ['icons', '.png']]) {
+  for (const f of readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((x) => x.endsWith(ext))) {
     if (!sw.includes(`'./${dir}/${f}'`)) fail(`sw.js 沒有快取 ${dir}/${f}`);
+    if (ext === '.js' && f !== 'main.js' && !html.includes(`<link rel="modulepreload" href="${dir}/${f}">`)) fail(`index.html 沒有預載 ${dir}/${f}`);
   }
 }
+for (const [, f] of html.matchAll(/(?:href|src)="([^":]+\.\w+)"/g)) if (!existsSync(new URL(`../${f}`, import.meta.url))) fail(`index.html 用了不存在的檔案 ${f}`);
 for (const [, f] of sw.matchAll(/'\.\/([^'$]+\.\w+)'/g)) if (!existsSync(new URL(`../${f}`, import.meta.url))) fail(`sw.js 列了不存在的檔案 ${f}`);
 console.log(`版本 v${VERSION}，更新紀錄一致，署名正確`);

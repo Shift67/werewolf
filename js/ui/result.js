@@ -1,12 +1,24 @@
-// RESULT 結果：哪邊贏、每個人的身分和怎麼出局、每晚誰做了什麼。
-// 「同一批人再來一局」一次點擊就重新發身分。
+// RESULT 結果：哪邊贏、每個人的身分和怎麼出局、每晚和每次投票發生什麼事。
+// 狼人贏：上面整塊紅的。好人贏：白的，眼睛睜開。「再來一局」一次點擊就重新發身分。
 
-import { h } from './dom.js';
+import { h, setStage } from './dom.js';
+import { roleArt, roleCard } from './roleart.js';
 import { createCaption } from './caption.js';
 import { sayLines, stopVoice } from '../voice.js';
-import { ROLE_LABEL, isWinner, nightStory, num } from '../game.js';
+import { playSound } from '../audio.js';
+import { WOLF, dayStory, isWinner, nightResult, nightStory, num } from '../game.js';
+
+const VOICE_AFTER_MS = 700; // 先聽到音效，主持人再開口
 
 const TITLE = { good: '好人獲勝', wolf: '狼人獲勝', ended: '這局提前結束' };
+
+function reason(g, winner) {
+  if (winner === 'good') return '狼人全部出局';
+  if (winner === 'ended') return '沒有分出勝負，身分如下';
+  const alive = g.players.filter((p) => p.alive);
+  const wolves = alive.filter((p) => p.role === WOLF).length;
+  return `剩下 ${wolves} 個狼人、${alive.length - wolves} 個好人，擋不住了`;
+}
 
 const OUT_TEXT = {
   wolf: (n) => `第 ${n} 晚被狼人殺`,
@@ -15,47 +27,60 @@ const OUT_TEXT = {
   vote: (n) => `第 ${n} 天投票出局`,
 };
 
+/** 照時間順序：第 1 晚、第 1 天、第 2 晚…… 晚上是黑的，白天是白的。 */
+function story(g) {
+  const days = [];
+  for (const night of g.log) {
+    days.push(h('li', { class: 'story-item is-night' },
+      h('h3', { class: 'story-round' }, `第 ${night.round} 晚`, h('b', null, nightResult(night))),
+      h('dl', { class: 'story-list' }, nightStory(g, night).map(([who, did]) => h('div', null, h('dt', null, who), h('dd', null, did))))));
+    for (const vote of g.dayLog.filter((d) => d.round === night.round)) {
+      const { title, lines, end } = dayStory(vote);
+      days.push(h('li', { class: 'story-item' },
+        h('h3', { class: 'story-round' }, `第 ${vote.round} 天${title}`, h('b', null, end)),
+        h('dl', { class: 'story-list is-votes' }, lines.map(([got, by]) => h('div', null, h('dt', null, got), h('dd', null, `${by}投的`))))));
+    }
+  }
+  return days;
+}
+
 export function mount(root, ctx, state, { arrived = false } = {}) {
   const g = state.game;
   const { winner } = g.result;
-  const cap = createCaption();
+  const cap = createCaption('sr-only');
+  setStage(winner === 'wolf' ? 'wolf' : null);
 
-  // 進場：勝方 → 名單一行一行淡入（每行間隔 40ms）
-  const rows = g.players.map((p, i) => {
-    const win = isWinner(p, winner);
-    return h('tr', { class: win ? 'is-win' : '', style: { '--at': `${320 + i * 40}ms` } },
-      h('td', { class: 'res-num' }, String(num(p.id))),
-      h('td', { class: 'res-name' }, h('span', { class: 'res-name-text' }, p.name)),
-      h('td', { class: 'res-role' }, ROLE_LABEL[p.role]),
-      h('td', { class: 'res-status' }, p.alive ? '存活' : OUT_TEXT[p.out.by](p.out.round)),
-      h('td', { class: 'res-win' }, win ? '贏' : ''));
-  });
+  const people = g.players.map((p, i) => h('li', {
+    class: `person${p.alive ? '' : ' is-out'}${isWinner(p, winner) ? ' is-win' : ''}`,
+    style: { '--at': `${260 + i * 45}ms` },
+  },
+  roleCard(p.role),
+  h('div', { class: 'person-text' },
+    h('p', { class: 'person-who' }, h('b', null, String(num(p.id))), h('span', null, p.name)),
+    h('p', { class: 'person-fate' }, p.alive ? '活到最後' : OUT_TEXT[p.out.by](p.out.round)))));
 
+  const items = story(g);
   let busy = false;
   const once = (fn) => () => { if (busy) return; busy = true; fn(); };
   root.append(
-    h('div', { class: 'result' },
-      cap.el,
-      h('h1', { class: 'result-title' }, TITLE[winner]),
-      winner === 'ended' ? h('p', { class: 'result-sub' }, '沒有分出勝負，身分如下') : null,
-      h('table', { class: 'result-table' },
-        h('thead', null, h('tr', null,
-          h('th', { scope: 'col' }, '號碼'),
-          h('th', { scope: 'col' }, '玩家'),
-          h('th', { scope: 'col' }, '身分'),
-          h('th', { scope: 'col' }, '結果'),
-          h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, '輸贏')))),
-        h('tbody', null, rows)),
-      g.log.length ? h('section', { class: 'story' },
-        h('h2', { class: 'story-title' }, '每晚紀錄'),
-        g.log.map((entry) => h('div', { class: 'story-night' },
-          h('h3', { class: 'story-round' }, `第 ${entry.round} 晚`),
-          h('dl', { class: 'story-list' }, nightStory(g, entry).map(([who, did]) => h('div', null, h('dt', null, who), h('dd', null, did))))))) : null),
+    h('div', { class: `result is-${winner}` },
+      h('header', { class: 'win' },
+        h('div', { class: 'win-art' }, roleArt(winner === 'wolf' ? 'wolf' : 'eye')),
+        h('h1', { class: 'result-title' }, TITLE[winner]),
+        h('p', { class: 'result-sub' }, reason(g, winner)),
+        cap.el),
+      h('div', { class: 'result-in' },
+        h('ol', { class: 'people', 'aria-label': '每個人的身分', style: { '--cols': String(people.length > 6 ? Math.ceil(people.length / 2) : people.length) } }, people),
+        items.length ? h('section', { class: 'story' }, h('h2', { class: 'home-h' }, '這局發生的事'), h('ol', { class: 'story-items' }, items)) : null)),
     h('footer', { class: 'result-actions' },
-      h('button', { type: 'button', class: 'btn btn-primary btn-block', onClick: once(() => ctx.replay()) }, '同一批人再來一局'),
-      h('button', { type: 'button', class: 'btn btn-block', onClick: once(() => ctx.actions.quitToSetup()) }, '回設定')));
+      h('button', { type: 'button', class: 'btn', onClick: once(() => ctx.actions.quitToSetup()) }, '回設定'),
+      h('button', { type: 'button', class: 'btn btn-primary', onClick: once(() => ctx.replay()) }, '再來一局')));
 
   // 重新整理回到這頁時不再念一次
-  if (arrived && winner !== 'ended') sayLines([`win_${winner}`]);
-  return { update() {}, destroy() { cap.destroy(); stopVoice(); } };
+  let timer = 0;
+  if (arrived && winner !== 'ended') {
+    playSound(`win_${winner}`);
+    timer = setTimeout(() => sayLines([`win_${winner}`]), VOICE_AFTER_MS);
+  }
+  return { update() {}, destroy() { clearTimeout(timer); cap.destroy(); stopVoice(); setStage(); } };
 }

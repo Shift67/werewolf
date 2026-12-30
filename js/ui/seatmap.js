@@ -7,7 +7,7 @@
 // - 角度：0° 是螢幕上方，順時針增加；180° 是螢幕下方。
 
 import { h } from './dom.js';
-import { normAngle, num } from '../game.js';
+import { ROLE_LABEL, WOLF, normAngle, num } from '../game.js';
 
 const TAP_SLOP = 6;
 
@@ -15,6 +15,12 @@ const TAP_SLOP = 6;
 function polar(angle, r) {
   const t = (angle * Math.PI) / 180;
   return [r * Math.sin(t), -r * Math.cos(t)];
+}
+
+/** 長名字縮小一點，才不會為了一個人把整張桌子壓小。 */
+function nameScale(name) {
+  const len = Array.from(name).length;
+  return len <= 5 ? null : len <= 10 ? '0.86em' : '0.76em';
 }
 
 /** 從中心看某一點的角度。 */
@@ -27,12 +33,18 @@ function angleOf(dx, dy) {
  * center：放在桌子中間的元素（輪到誰、平板示意圖等）。
  */
 export function createSeatMap({ editable = false, onMove = null, center = null, label = '座位' } = {}) {
-  const table = h('div', { class: 'seatmap-table', 'aria-hidden': 'true' });
+  // 桌邊一圈就是倒數：時間越少，亮的那一段越短
+  const ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const arc = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  ring.setAttribute('class', 'seatmap-ring');
+  ring.append(arc);
+  let left = null; // 倒數剩下的比例，null 是沒有倒數
+  const table = h('div', { class: 'seatmap-table', 'aria-hidden': 'true' }, ring);
   const centerSlot = h('div', { class: 'seatmap-center' }, center);
   const list = h('ol', { class: 'seatmap-seats', 'aria-label': label });
   const el = h('div', { class: `seatmap${editable ? ' is-editable' : ''}` }, table, centerSlot, list);
 
-  let data = { names: [], angles: [], current: null, out: [], faceOut: true };
+  let data = { names: [], angles: [], current: null, out: [], roles: {}, faceOut: true };
   let seats = [];
   let geo = null;
   const live = []; // 拖動中的角度（還沒放開），放開前以它為準
@@ -41,7 +53,7 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
     seats = data.names.map((name, id) => {
       const tag = h('span', { class: 'seat-tag' },
         h('span', { class: `seat-num${num(id) === 6 || num(id) === 9 ? ' is-marked' : ''}` }, String(num(id))),
-        h('span', { class: 'seat-name' }, name));
+        h('span', { class: 'seat-name', style: { fontSize: nameScale(name) } }, name));
       const labelEl = h('span', { class: 'seat-label' }, tag);
       const hit = h('span', { class: 'seat-hit', 'aria-hidden': 'true' });
       const li = h('li', { class: 'seat', dataset: { id: String(id) } },
@@ -74,16 +86,18 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
     if (id === data.current) li.setAttribute('aria-current', 'true');
     else li.removeAttribute('aria-current');
     const tag = li.querySelector('.seat-tag');
+    // 出局的人蓋「出局」章；這局有公開身分的話，章上直接寫他的身分
+    const role = data.roles[id];
+    const text = !isOut ? '' : role ? ROLE_LABEL[role] : '出局';
     const stamp = tag.querySelector('.seat-stamp');
-    if (isOut && !stamp) {
-      tag.append(
-        h('span', { class: 'stamp stamp-mini seat-stamp', 'aria-hidden': 'true' }, '出局'),
-        h('span', { class: 'sr-only seat-out-note' }, '（已出局）'),
-      );
-    } else if (!isOut && stamp) {
-      stamp.remove();
-      tag.querySelector('.seat-out-note')?.remove();
-    }
+    if ((stamp?.textContent || '') === text) return;
+    stamp?.remove();
+    tag.querySelector('.seat-out-note')?.remove();
+    if (!text) return;
+    tag.append(
+      h('span', { class: `stamp stamp-mini seat-stamp${role === WOLF ? ' is-wolf' : ''}`, 'aria-hidden': 'true' }, text),
+      h('span', { class: 'sr-only seat-out-note' }, `（已出局${role ? `，${text}` : ''}）`),
+    );
   }
 
   /** 把一個人擺到某個角度：整組轉過去，名字依設定轉向坐的人或保持正的。 */
@@ -118,7 +132,7 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
     let r = Math.min(w, hgt) / 2;
     if (data.faceOut) {
       const tagH = Math.max(...seats.map((li) => li.querySelector('.seat-tag').offsetHeight), 20);
-      r = Math.min(w, hgt) / 2 - L - tagH - 6;
+      r = Math.min(w, hgt) / 2 - L - tagH - 14; // 多留一點給蓋在下緣的「出局」章
     } else seats.forEach((li, id) => {
       const tag = li.querySelector('.seat-tag');
       const tw = tag.offsetWidth;
@@ -140,13 +154,35 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
     table.style.height = `${R * 2}px`;
     seats.forEach((li, id) => place(li, live[id] ?? data.angles[id]));
     geo = { cx: w / 2, cy: hgt / 2, r: R, wide, inner: Math.max(50, R - 16) };
+    paintRing();
     return geo;
+  }
+
+  function paintRing() {
+    ring.classList.toggle('is-on', left != null);
+    if (left == null || !geo) return;
+    const size = geo.r * 2;
+    const r = geo.r - 3;
+    const all = 2 * Math.PI * r;
+    if (ring.getAttribute('width') !== String(size)) {
+      ring.setAttribute('width', String(size));
+      ring.setAttribute('height', String(size));
+      for (const [k, v] of [['cx', geo.r], ['cy', geo.r], ['r', r]]) arc.setAttribute(k, String(v));
+      arc.style.strokeDasharray = String(all);
+    }
+    arc.style.strokeDashoffset = String(all * (1 - left));
+  }
+
+  /** 倒數剩下的比例（0 到 1），null 是不顯示。 */
+  function setProgress(v) {
+    left = v;
+    paintRing();
   }
 
   function set(next) {
     const rebuild = !seats.length || next.names.length !== data.names.length
       || next.names.some((n, i) => n !== data.names[i]);
-    data = { ...data, ...next, out: next.out || [] };
+    data = { ...data, ...next, out: next.out || [], roles: next.roles || {} };
     el.classList.toggle('face-out', !!data.faceOut);
     if (rebuild) build();
     seats.forEach((li, id) => paintSeat(li, id));
@@ -207,6 +243,7 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
     el,
     center: centerSlot,
     set,
+    setProgress,
     layout,
     geo: () => geo,
     destroy() { ro?.disconnect(); },

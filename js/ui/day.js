@@ -1,16 +1,20 @@
 // 白天在圓桌上的四個畫面：天亮公布、遺言、發言、平票再說一次。
 
-import { h, topbar } from './dom.js';
+import { h, topbar, setStage } from './dom.js';
 import { createTable } from './table.js';
 import { createCaption } from './caption.js';
 import { createLid } from './lid.js';
+import { ensureSound } from './soundcheck.js';
 import { sayLines, stopVoice } from '../voice.js';
 import { playSound } from '../audio.js';
-import { checkWinner, num } from '../game.js';
+import { ROLE_LABEL, WOLF, checkWinner, num } from '../game.js';
+import { LID_MS, TICK_SECONDS } from '../config.js';
 import { createTalkTimer } from './talktimer.js';
 
 const dayLabel = (g, extra) => h('span', { class: 'round-label' }, `第 ${g.round} 天${extra ? ` · ${extra}` : ''}`);
 const outIds = (g) => g.players.filter((p) => !p.alive).map((p) => p.id);
+/** 這局有公開身分的話，已經出局的人的身分大家都知道。 */
+const knownRoles = (g, ids = outIds(g)) => (g.rules.reveal ? Object.fromEntries(ids.map((id) => [id, g.players[id].role])) : {});
 
 /** 天亮要念的句子。兩個人出局照號碼小到大念，不說死因。 */
 export function dawnLines(g) {
@@ -27,8 +31,9 @@ export const dawn = {
     const { dead, hasWords } = g.dawn;
     const old = outIds(g).filter((id) => !dead.includes(id));
     const shown = [];
-    const html = document.documentElement;
-    html.dataset.stage = 'black'; // 眼皮打開前底下是全黑
+    const told = []; // 主持人已經說出身分的人
+    setStage('black'); // 眼皮打開前底下是全黑
+    const lit = setTimeout(() => setStage(), LID_MS);
 
     const cap = createCaption();
     const table = createTable(g.players);
@@ -39,21 +44,35 @@ export const dawn = {
     }, checkWinner(g.players) ? '看結果' : hasWords ? '留遺言' : '開始發言');
     const actions = h('div', { class: 'actions is-hidden' }, btn);
     const lid = createLid({ light: true });
-    lid.el.append(h('div', { class: 'lid-page' }, topbar(ctx, dayLabel(g)), cap.el, table.el, actions));
+    lid.el.append(h('div', { class: 'lid-page frame' }, topbar(ctx, dayLabel(g)), cap.el, table.el, actions));
     root.append(lid.el);
-    table.set({ angles: g.angles, out: old, text: { main: '天亮了' } });
+    const paint = (text) => table.set({ angles: g.angles, out: [...old, ...shown], roles: knownRoles(g, [...old, ...told]), text });
+    paint({ main: '天亮了' });
     lid.open();
 
-    const paint = (text) => table.set({ angles: g.angles, out: [...old, ...shown], text });
     sayLines(dawnLines(g), (id) => {
       if (id === 'peace') paint({ main: '平安夜' });
       const m = id.match(/^(?:dead|num)_(\d+)$/);
-      if (!m) return;
-      // 念到誰，就在誰的座位蓋「出局」章
-      shown.push(Number(m[1]) - 1);
-      paint({ lead: '出局', main: shown.map((x) => `${num(x)} 號`).join('、') });
-      playSound('stamp');
-    }).then(() => actions.classList.remove('is-hidden'));
+      if (m) {
+        // 念到誰，就在誰的座位蓋「出局」章
+        shown.push(Number(m[1]) - 1);
+        paint({ lead: '出局', main: `${m[1]} 號` });
+        playSound('stamp');
+      }
+      if (id.startsWith('is_')) {
+        const last = shown[shown.length - 1];
+        const { role } = g.players[last];
+        told.push(last);
+        paint({ lead: '出局', main: `${num(last)} 號`, name: ROLE_LABEL[role], wolf: role === WOLF });
+      }
+    }).then(() => {
+      if (dead.length > 1) {
+        shown.splice(0, shown.length, ...dead);
+        told.splice(0, told.length, ...dead);
+        paint({ lead: '出局', main: dead.map((x) => `${num(x)} 號`).join('、') });
+      }
+      actions.classList.remove('is-hidden');
+    });
 
     return {
       update() {},
@@ -61,7 +80,8 @@ export const dawn = {
         stopVoice();
         cap.destroy();
         table.destroy();
-        delete html.dataset.stage;
+        clearTimeout(lit);
+        setStage();
       },
     };
   },
@@ -74,16 +94,32 @@ function turns({ label, lead, lines, button, next, timed = false }) {
       const game = () => ctx.store.get().game;
       const cap = createCaption();
       const table = createTable(game().players, (id, angle) => ctx.actions.moveSeat(id, angle));
-      const timer = createTalkTimer((sec) => table.setTime(sec), () => sayLines(['timeup']));
+      const timer = createTalkTimer((sec, left, changed) => {
+        table.setTime(sec, left);
+        if (changed && sec > 0 && sec <= TICK_SECONDS) playSound('tick');
+      }, () => sayLines(['timeup']));
       let turn = -1;
-      const btn = h('button', { type: 'button', class: 'btn btn-primary btn-block', onClick: () => next(ctx.actions, game()) });
-      root.append(topbar(ctx, dayLabel(game(), label)), cap.el, table.el,
-        h('p', { class: 'ring-hint' }, '拖動名字可以調整座位'), h('div', { class: 'actions' }, btn));
+      const btn = h('button', {
+        type: 'button',
+        class: 'btn btn-primary btn-block',
+        onClick: async () => {
+          // 下一步是天黑的話，先確認主持人的聲音
+          if (toNight(ctx.store.get())) {
+            btn.disabled = true;
+            const ok = await ensureSound(ctx);
+            if (!alive) return;
+            btn.disabled = false;
+            if (!ok) return;
+          }
+          next(ctx.actions, game());
+        },
+      });
+      root.append(topbar(ctx, dayLabel(game(), label)), cap.el, table.el, h('div', { class: 'actions' }, btn));
       let alive = true;
       function render(first) {
         const g = game();
         const { order, pos } = turnOf(g, ctx.store.get().screen);
-        table.set({ angles: g.angles, current: order[pos], out: outIds(g), text: { lead: lead(g) } });
+        table.set({ angles: g.angles, current: order[pos], out: outIds(g), roles: knownRoles(g), text: { lead: lead(g) } });
         btn.textContent = button(g, pos >= order.length - 1);
         if (pos === turn) return; // 只是拖了座位，不重念、不重算時間
         turn = pos;
@@ -101,6 +137,9 @@ function turns({ label, lead, lines, button, next, timed = false }) {
     },
   };
 }
+
+/** 遺言說完就天黑：最後一位，而且接下來是晚上。 */
+const toNight = ({ screen, game: { words: w } }) => screen === 'WORDS' && w.next === 'NIGHT' && w.pos >= w.queue.length - 1;
 
 function turnOf(g, screen) {
   if (screen === 'WORDS') return { order: g.words.queue, pos: g.words.pos };

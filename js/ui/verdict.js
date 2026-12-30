@@ -1,11 +1,13 @@
-// VERDICT 投票結果。有人出局：背景變暗 → 名字紙條出現 → 印章紅的「出局」從上方砸下來。
-// 沒開「公開身分」時，四種身分的畫面與動畫完全一樣。
+// VERDICT 投票結果。有人出局：全黑的舞台 → 名字紙條出現 → 「出局」印章從上方砸下來。
+// 沒開「公開身分」時，四種身分的畫面與動畫完全一樣；開了的話，主持人說出身分時翻出他的牌（狼人紅、好人白）。
 // 沒人出局（又平票、全部棄票）：只說一句，直接天黑。
 
-import { h, topbar } from './dom.js';
+import { h, topbar, setStage } from './dom.js';
+import { roleCard } from './roleart.js';
 import { createCaption } from './caption.js';
+import { ensureSound } from './soundcheck.js';
 import { sayLines, stopVoice } from '../voice.js';
-import { ROLE_LABEL, checkWinner, num } from '../game.js';
+import { checkWinner, num } from '../game.js';
 import { playSound } from '../audio.js';
 import { vibrate } from '../device.js';
 
@@ -15,30 +17,29 @@ const IMPACT_AT = 634; // 印章碰到紙的瞬間
 export function mount(root, ctx, state) {
   const g = state.game;
   const { kind, id, votes } = g.verdict;
+  const out = kind === 'out';
+  const winner = checkWinner(g.players);
   const cap = createCaption();
   let timer = 0;
   let stage;
+  let slip = null;
   let lines = [kind];
-  const roleEl = h('p', { class: 'out-role' });
 
-  if (kind === 'out') {
+  if (out) {
     const p = g.players[id];
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    root.classList.add('is-out');
+    root.classList.add('is-dark');
+    setStage('dark');
     lines = [`out_${num(id)}`, ...(g.rules.reveal ? [`is_${p.role}`] : [])];
     const len = Math.max(1, Array.from(p.name).length);
+    slip = h('div', { class: 'out-slip paper-grain' },
+      h('p', { class: 'out-votes' }, `${votes} 票`),
+      h('p', { class: 'out-num' }, `${num(id)} 號`),
+      h('p', { class: 'out-name', style: { '--len': String(len) } }, p.name),
+      h('div', { class: 'stamp out-stamp', style: { '--drop-at': `${STAMP_AT}ms` }, 'aria-hidden': 'true' },
+        h('span', null, '出'), h('span', null, '局')));
     stage = h('div', { class: 'stage out-stage', role: 'status', 'aria-label': `${num(id)} 號 ${p.name} 出局` },
-      h('div', { class: 'out-shake is-shaking', style: { '--impact': `${IMPACT_AT}ms` } },
-        h('div', { class: 'out-slip paper-grain' },
-          h('p', { class: 'out-votes' }, `${votes} 票`),
-          h('p', { class: 'out-num' }, `${num(id)} 號`),
-          h('p', {
-            class: 'out-name',
-            style: { fontSize: `clamp(28px, calc((min(100vw, 640px) - 144px) / ${len}), 64px)` },
-          }, p.name),
-          h('div', { class: 'stamp out-stamp', style: { '--drop-at': `${STAMP_AT}ms` }, 'aria-hidden': 'true' },
-            h('span', null, '出'), h('span', null, '局')))),
-      roleEl);
+      h('div', { class: 'out-shake is-shaking', style: { '--impact': `${IMPACT_AT}ms` } }, slip));
     timer = setTimeout(() => { playSound('stamp'); vibrate(40); }, reduced ? 0 : IMPACT_AT);
   } else {
     stage = h('div', { class: 'stage handoff' },
@@ -46,20 +47,27 @@ export function mount(root, ctx, state) {
       h('p', { class: 'done-sub' }, kind === 'tie_again' ? '又是平票' : '大家都棄票'));
   }
 
-  const btn = h('button', {
-    type: 'button',
-    class: 'btn btn-primary btn-block',
-    onClick: async () => { btn.disabled = true; await ctx.unlock(); ctx.actions.afterVerdict(); },
-  }, checkWinner(g.players) ? '看結果' : kind === 'out' ? '留遺言' : '天黑');
+  const btn = h('button', { type: 'button', class: `btn btn-block ${out ? 'btn-light' : 'btn-primary'}` },
+    winner ? '看結果' : out ? '留遺言' : '天黑');
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    // 沒有人出局就直接天黑，先確認主持人的聲音
+    const ok = winner || out ? (ctx.unlock(), true) : await ensureSound(ctx);
+    if (ok && root.contains(btn)) ctx.actions.afterVerdict();
+    else btn.disabled = false;
+  });
   const actions = h('div', { class: 'actions is-hidden' }, btn);
   root.append(topbar(ctx, h('span', { class: 'round-label' }, `第 ${g.round} 天`)), cap.el, stage, actions);
 
   sayLines(lines, (line) => {
-    if (line.startsWith('is_')) roleEl.textContent = ROLE_LABEL[g.players[id].role];
+    if (!line.startsWith('is_')) return;
+    // 他的牌從中間展開，蓋在紙條上
+    slip.append(roleCard(g.players[id].role, 'div', { class: 'out-card' }));
+    playSound('unfold');
   }).then(() => actions.classList.remove('is-hidden'));
 
   return {
     update() {},
-    destroy() { clearTimeout(timer); stopVoice(); cap.destroy(); },
+    destroy() { clearTimeout(timer); stopVoice(); cap.destroy(); if (out) setStage(); },
   };
 }

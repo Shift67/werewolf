@@ -1,19 +1,24 @@
-// 主持人語音：先把所有 mp3 解碼好，照順序播。每一句都有同樣內容的字幕。
-// 檔案載不到 → 用裝置內建的 zh-TW 語音念 → 再不行就只顯示字幕。遊戲只看時間往下走，不會卡住。
+// 主持人語音：一打開就下載並解碼所有 mp3，照順序播。每一句都有同樣內容的字幕。
+// 檔案載不到 → 多試幾次 → 用裝置內建的 zh-TW 語音念 → 再不行就只顯示字幕。遊戲只看時間往下走，不會卡住。
 
-import { getContext, initAudio } from './audio.js';
-import { VOICE_VOLUME, LINE_GAP_MS, FALLBACK_CHAR_MS, FALLBACK_BASE_MS } from './config.js';
+import { getContext, initAudio, wakeAudio } from './audio.js';
+import {
+  VOICE_VOLUME, LINE_GAP_MS, FALLBACK_CHAR_MS, FALLBACK_BASE_MS, SOUND_WAIT_MS, FETCH_TRIES, FETCH_RETRY_MS,
+} from './config.js';
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const LATE_MS = 900; // 聲音晚這麼久才醒來，這一句就不補播了
 
 const texts = new Map(); // 代號 → 台詞
-const files = new Map(); // 代號 → 還沒解碼的檔案（ArrayBuffer）
 const buffers = new Map(); // 代號 → 解碼好的聲音
+const jobs = new Map(); // 代號 → 正在下載和解碼
 
 let muted = false;
 let forced = false; // 晚上不能靜音
 let current = null; // 正在播的 { src, gain }
 let token = 0; // 每次開始播新的東西就加一，舊的自動作廢
+let shot = 0; // 第幾次出聲，補播時用來確認還是同一句
 let caption = null;
-let filesReady = Promise.resolve();
 
 /** 把 voice-lines.json 展開：有 _N 的變成 1 到 numbers 各一句。 */
 export function expandLines({ lines, numbers }) {
@@ -25,48 +30,76 @@ export function expandLines({ lines, numbers }) {
   return out;
 }
 
-/** 開機就先下載。解碼要等第一次按按鈕、有 AudioContext 之後。 */
-export function loadVoice() {
-  filesReady = (async () => {
+// ---------- 下載和解碼 ----------
+
+async function fetchTries(url) {
+  for (let i = 1; ; i++) {
     try {
-      const data = await (await fetch('data/voice-lines.json')).json();
-      for (const [k, v] of Object.entries(expandLines(data))) texts.set(k, v);
-    } catch {
-      return; // 連台詞都載不到就沒有字幕，遊戲照走
+      const res = await fetch(url);
+      if (res.ok) return res;
+      throw new Error('載不到');
+    } catch (e) {
+      if (i >= FETCH_TRIES) throw e;
+      await wait(FETCH_RETRY_MS * i);
     }
-    await Promise.all([...texts.keys()].map(async (id) => {
-      try {
-        const res = await fetch(`audio/${id}.mp3`);
-        if (res.ok) files.set(id, await res.arrayBuffer());
-      } catch {
-        // 少一個檔就用備用的方式念
-      }
-    }));
-  })();
+  }
 }
 
-let decoding = Promise.resolve();
-/** 解碼。正在解碼時再呼叫，會等同一批做完，不會提早說好了。 */
-function decodeAll() {
-  decoding = decoding.then(decodeRest);
-  return decoding;
+let offline;
+/** 解碼不用等使用者點按鈕：用離線的 context 先解好，按「開始」就不用等。 */
+function decoder() {
+  if (offline === undefined) {
+    offline = null;
+    const OC = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
+    for (const rate of [24000, 44100]) {
+      try { offline = new OC(1, 1, rate); break; } catch { /* 舊的 Safari 不收 24000 */ }
+    }
+  }
+  return offline || getContext();
 }
 
-async function decodeRest() {
-  await filesReady;
-  const ac = getContext();
-  if (!ac) return;
-  await Promise.all([...files].map(async ([id, data]) => {
-    files.delete(id);
-    try { buffers.set(id, await ac.decodeAudioData(data)); } catch { /* 用備用的方式念 */ }
+const decode = (data) => new Promise((ok, no) => {
+  const p = decoder().decodeAudioData(data, ok, no);
+  p?.catch?.(no);
+});
+
+let listing = null;
+function loadList() {
+  if (texts.size) return Promise.resolve();
+  listing = listing || (async () => {
+    const data = await (await fetchTries('data/voice-lines.json')).json();
+    for (const [k, v] of Object.entries(expandLines(data))) texts.set(k, v);
+  })().catch(() => {}).finally(() => { listing = null; });
+  return listing;
+}
+
+/** 開機就先下載。之後再呼叫只會補還沒好的。 */
+export async function loadVoice() {
+  await loadList();
+  await Promise.all([...texts.keys()].filter((id) => !buffers.has(id)).map((id) => {
+    if (!jobs.has(id)) {
+      jobs.set(id, (async () => {
+        const data = await (await fetchTries(`audio/${id}.mp3`)).arrayBuffer();
+        buffers.set(id, await decode(data));
+      })().catch(() => {}).finally(() => jobs.delete(id)));
+    }
+    return jobs.get(id);
   }));
 }
 
-/** 在使用者手勢裡呼叫：解鎖聲音，並等語音解碼好（最多等 maxMs，網路很慢也能開始）。 */
-export async function unlockVoice(maxMs = 6000) {
-  await initAudio();
-  await Promise.race([decodeAll(), new Promise((r) => setTimeout(r, maxMs))]);
+/** 好了幾句、一共幾句（台詞表還沒載到時 total 是 0）。 */
+export const voiceProgress = () => ({ done: buffers.size, total: texts.size });
+export const voiceReady = () => texts.size > 0 && buffers.size >= texts.size;
+
+/** 在使用者手勢裡呼叫：解鎖聲音，並等語音準備好（最多 maxMs）。 */
+export async function unlockVoice(maxMs = SOUND_WAIT_MS) {
+  const audio = initAudio();
+  const files = loadVoice();
+  if (!voiceReady()) await Promise.race([files, wait(maxMs)]);
+  return { running: await audio, ready: voiceReady() };
 }
+
+// ---------- 播放 ----------
 
 export const lineText = (id) => texts.get(id) || '';
 
@@ -100,6 +133,7 @@ function stopSpeech() {
 }
 
 function silence() {
+  shot += 1;
   const c = current;
   current = null;
   if (c) try { c.src.stop(); } catch { /* 略過 */ }
@@ -128,18 +162,14 @@ function speak(text) {
   }
 }
 
-function emit(id) {
-  silence();
-  caption?.(lineText(id));
+function play(buffer) {
   const ac = getContext();
-  const b = buffers.get(id);
-  if (!b) { if (volume() > 0) speak(lineText(id)); return; }
-  if (!ac || ac.state !== 'running') return;
+  if (!ac || ac.state !== 'running') return false;
   try {
     const src = ac.createBufferSource();
     const gain = ac.createGain();
     gain.gain.value = volume();
-    src.buffer = b;
+    src.buffer = buffer;
     src.connect(gain);
     gain.connect(ac.destination);
     src.start();
@@ -147,6 +177,19 @@ function emit(id) {
   } catch {
     // 只顯示字幕
   }
+  return true;
+}
+
+function emit(id) {
+  silence();
+  caption?.(lineText(id));
+  const b = buffers.get(id);
+  if (!b) { if (volume() > 0) speak(lineText(id)); return; }
+  if (play(b)) return;
+  // 剛從背景回來，聲音可能還沒醒：醒了馬上補播，太晚就算了
+  const mine = shot;
+  const at = performance.now();
+  wakeAudio().then((ok) => { if (ok && shot === mine && performance.now() - at < LATE_MS) play(b); });
 }
 
 /** 立刻播一句（晚上用，時間由 night.js 決定）。 */
@@ -158,10 +201,12 @@ export function playLine(id) {
 /** 照順序播好幾句。onLine(id) 在每句開始時呼叫；播完回傳 true，中途被取消回傳 false。 */
 export async function sayLines(ids, onLine = null) {
   const mine = ++token;
+  await wakeAudio(); // 睡著的話先叫醒，第一句才不會沒聲音
+  if (token !== mine) return false;
   for (const id of ids) {
     emit(id);
     onLine?.(id);
-    await new Promise((r) => setTimeout(r, lineMs(id) + LINE_GAP_MS));
+    await wait(lineMs(id) + LINE_GAP_MS);
     if (token !== mine) return false;
   }
   return true;

@@ -6,11 +6,14 @@
 // - 沒有按住看過，「看好了，傳給下一位」不會出現；按下後不能返回。
 // - 傳給下一位之前，先全黑 0.6 秒，避免下一個人看到殘影。
 
-import { h, topbar, nameStyle } from './dom.js';
+import { h, topbar, nameStyle, setStage } from './dom.js';
 import { seatDots } from './seatmap.js';
+import { createTable } from './table.js';
 import { createNote } from './note.js';
 import { createCaption } from './caption.js';
 import { sayLines, stopVoice } from '../voice.js';
+import { ensureSound } from './soundcheck.js';
+import { staysAwake } from '../device.js';
 import { BLACKOUT_MS } from '../config.js';
 import { num } from '../game.js';
 
@@ -18,7 +21,7 @@ export function mount(root, ctx) {
   let mode = 'handoff'; // 'handoff' | 'look' | 'black'
   let blackTimer = 0;
   let cleanupLook = null;
-  let cap = null;
+  let done = null; // 最後「放在桌子中間」那一頁：{ cap, table }
 
   function game() {
     return ctx.store.get().game;
@@ -34,8 +37,7 @@ export function mount(root, ctx) {
 
   function setDark(on) {
     root.classList.toggle('is-dark', on);
-    if (on) document.documentElement.dataset.stage = 'dark';
-    else delete document.documentElement.dataset.stage;
+    setStage(on ? 'dark' : null);
   }
 
   function render() {
@@ -69,7 +71,8 @@ export function mount(root, ctx) {
         h('p', { class: 'handoff-lead' }, '把平板交給'),
         h('p', { class: 'handoff-num' }, `${num(i)} 號`),
         nameEl,
-        seatDots(g.angles, i)),
+        seatDots(g.angles, i),
+        h('p', { class: 'handoff-tip' }, '其他人先不要看')),
       h('div', { class: 'actions' },
         h('button', {
           type: 'button',
@@ -114,36 +117,42 @@ export function mount(root, ctx) {
     cleanupLook = note.destroy;
   }
 
-  // (c) 都看過了：主持人請大家把平板放中間
+  // (c) 都看過了：平板放中間，順便確認號碼有對到人、主持人的聲音聽得到
   function renderDone(g) {
-    cap = createCaption();
-    let busy = false;
-    root.append(
-      topbar(ctx, progress(g)),
-      cap.el,
-      h('div', { class: 'stage handoff' },
-        h('p', { class: 'done-title' }, '平板放在桌子中間'),
-        h('p', { class: 'done-sub' }, '大家都坐好了再按')),
-      h('div', { class: 'actions' },
-        h('button', {
-          type: 'button',
-          class: 'btn btn-primary btn-block',
-          onClick: async () => { if (busy) return; busy = true; await ctx.unlock(); ctx.actions.startNight(); },
-        }, '開始天黑')));
+    const cap = createCaption();
+    const table = createTable(g.players, (id, angle) => { ctx.actions.moveSeat(id, angle); paint(); });
+    const paint = () => table.set({ angles: game().angles, text: { main: '平板放在桌子中間' } });
+    const again = h('button', { type: 'button', class: 'btn', onClick: () => { ctx.unlock().then(() => sayLines(['ready'])); } }, '再聽一次');
+    const go = h('button', { type: 'button', class: 'btn btn-primary' }, '開始天黑');
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      const ok = await ensureSound(ctx);
+      if (ok && root.contains(go)) ctx.actions.startNight();
+      else go.disabled = false;
+    });
+    const hint = h('p', { class: 'ring-hint' }, '把號碼轉向每個人，不對就拖動名字。都坐好了再按。');
+    root.append(topbar(ctx, progress(g)), cap.el, table.el, hint, h('div', { class: 'actions actions-row' }, again, go));
+    paint();
     sayLines(['ready']);
+    // 這台裝置沒辦法保持螢幕亮著，晚上會自己鎖起來，先說清楚怎麼關
+    const warn = setTimeout(() => {
+      if (!staysAwake()) hint.textContent = '這台裝置可能會自己鎖螢幕。先到「設定」把「自動鎖定」改成「永不」，玩完再改回來。';
+    }, 1500);
+    done = { destroy() { clearTimeout(warn); cap.destroy(); table.destroy(); stopVoice(); } };
   }
 
   render();
 
   return {
     update() {
-      if (mode === 'black') return;
+      // 最後一頁拖動座位時自己會重畫，不用整頁重來
+      if (mode === 'black' || done) return;
       render();
     },
     destroy() {
       clearTimeout(blackTimer);
       if (cleanupLook) cleanupLook();
-      if (cap) { cap.destroy(); stopVoice(); }
+      done?.destroy();
       setDark(false);
     },
   };

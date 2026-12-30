@@ -3,12 +3,14 @@
 // 每一票隨機一個鮮豔的顏色（連續兩票不同色），這一票的爆炸和章同一個顏色。
 // 身上有 2 票以上的人，名條外面圍一圈火焰框，顏色跟最後一個章一樣，票越多火舌越高、動得越快。
 // 最後一個人投完，停一下再自動開票；停的這段時間還可以收回。
+// 名條會自己排到剛好放滿畫面，不用捲動：手指一碰到就算一票，要捲的話會誤投。
 
 import { h, topbar, nameStyle } from './dom.js';
+import { keepFit, nameLabel } from './namegrid.js';
 import { voteChoices, pickVoteColor, num } from '../game.js';
 import { createCaption } from './caption.js';
 import { sayLines, stopVoice } from '../voice.js';
-import { LAST_VOTE_HOLD_MS } from '../config.js';
+import { LAST_VOTE_HOLD_MS, TAP_GUARD_MS } from '../config.js';
 import { vibrate } from '../device.js';
 import { playSound } from '../audio.js';
 
@@ -54,7 +56,9 @@ function burst(x, y, level, color) {
 export function mount(root, ctx) {
   let pending = null; // 最後一票還沒送出：{ timer, target, at, color }
   let built = null;
-  const cap = createCaption();
+  let stopFit = null;
+  const openedAt = performance.now();
+  const cap = createCaption('vote-hint'); // 主持人說完話，這裡改寫怎麼投
 
   function game() {
     return ctx.store.get().game;
@@ -65,7 +69,7 @@ export function mount(root, ctx) {
     const v = g.vote;
     const list = g.players.filter((p) => p.alive && (!v.restrict || v.restrict.includes(p.id)));
     const buttons = new Map();
-    const grid = h('div', { class: `vote-grid${list.length <= 4 ? ' few' : ''}${list.length > 6 ? ' many' : ''}` }, list.map((p) => {
+    const grid = h('div', { class: 'vote-grid' }, list.map((p) => {
       const marks = h('span', { class: 'vote-marks', 'aria-hidden': 'true' });
       const selfTag = h('span', { class: 'vote-self' }, '自己');
       const flame = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -74,14 +78,14 @@ export function mount(root, ctx) {
       const btn = h('button', {
         type: 'button',
         class: 'vote-btn',
+        'data-own-sound': true,
         // 手指一碰到就算一票，不等 click：連續快點每一下都算，也不會被當成雙擊放大
         onPointerdown: (e) => {
           if (e.pointerType !== 'mouse' || e.button === 0) { e.preventDefault(); onVote(e, p.id); }
         },
         // 鍵盤（Enter、空白鍵）沒有 pointerdown，只有 click
         onClick: (e) => { if (e.detail === 0) onVote(e, p.id); },
-      }, flame, marks, 
-        h('span', { class: 'vote-num' }, String(num(p.id))), h('span', { class: 'vote-name' }, p.name), selfTag);
+      }, flame, marks, selfTag, nameLabel(p));
       buttons.set(p.id, { btn, marks, selfTag, flame, name: p.name, votes: 0, color: '' });
       return btn;
     }));
@@ -89,23 +93,22 @@ export function mount(root, ctx) {
     grid.addEventListener('touchend', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     grid.addEventListener('dblclick', (e) => e.preventDefault());
     const voterEl = h('p', { class: 'vote-voter' });
-    const hint = h('p', { class: 'vote-hint' },
-      v.restrict ? '只能投平票的人，點一下就算一票' : '點你要投的人，點一下就算一票');
-    const voters = h('ol', { class: 'tie-order vote-voters', 'aria-label': '投票順序' });
-    const undoBtn = h('button', { type: 'button', class: 'btn btn-quiet', onClick: undo }, '收回上一票');
+    const voters = h('ol', { class: 'vote-voters', 'aria-label': '投票順序' });
+    const undoBtn = h('button', { type: 'button', class: 'btn', onClick: undo }, '收回上一票');
     const skipBtn = h('button', { type: 'button', class: 'btn', onClick: () => commitVote(null) });
     root.replaceChildren(
       topbar(ctx, h('span', { class: 'round-label' }, `第 ${g.round} 天 · ${v.restrict ? '重新投票' : '投票'}`)),
-      cap.el,
-      h('div', { class: 'stage vote' },
-        h('p', { class: 'vote-lead' }, '輪到'),
-        voterEl,
-        hint,
-        grid,
-        voters),
+      h('div', { class: 'vote-head' }, voterEl, cap.el),
+      h('div', { class: 'stage vote' }, grid),
+      voters,
       h('div', { class: 'actions actions-row' }, undoBtn, skipBtn));
-    built = { key: voteKey(g), buttons, voterEl, voters, undoBtn, skipBtn, freshIndex: -1 };
+    built = { key: voteKey(g), grid, buttons, voterEl, voters, undoBtn, skipBtn, freshIndex: -1 };
+    showHint();
+    stopFit?.();
+    stopFit = keepFit(grid);
   }
+
+  const showHint = () => { cap.el.textContent = game().vote.restrict ? '只能投平票的人，點一下就算一票' : '點你要投的人，點一下就算一票'; };
 
   function voteKey(g) {
     const v = g.vote;
@@ -116,6 +119,7 @@ export function mount(root, ctx) {
     const g = game();
     const v = g.vote;
     if (pending || v.ballots.length >= v.order.length) return;
+    if (performance.now() - openedAt < TAP_GUARD_MS) return; // 上一頁的連點不算票
     if (!voteChoices(g.players, v.restrict).includes(target)) return;
     const btn = e.currentTarget;
     const r = btn.getBoundingClientRect();
@@ -185,7 +189,7 @@ export function mount(root, ctx) {
     const label = voterId == null ? '開票' : `${num(voterId)} 號 ${g.players[voterId].name}`;
     if (built.voterEl.textContent !== label) {
       built.voterEl.textContent = label;
-      Object.assign(built.voterEl.style, nameStyle(label, 64, 28, '(min(100vw, 760px) - 48px)'));
+      Object.assign(built.voterEl.style, nameStyle(label, 56, 22, 'var(--head-w)'));
       built.voterEl.classList.remove('fade-in');
       void built.voterEl.offsetWidth;
       built.voterEl.classList.add('fade-in');
@@ -213,8 +217,8 @@ export function mount(root, ctx) {
     built.freshIndex = -1;
 
     built.voters.replaceChildren(...v.order.map((id, i) => h('li', {
-      class: `tie-item${i === ballots.length ? ' is-current' : ''}${i < ballots.length ? ' is-done' : ''}`,
-    }, `${num(id)} 號`)));
+      class: `voter${i === ballots.length ? ' is-current' : ''}${i < ballots.length ? ' is-done' : ''}`,
+    }, String(num(id)))));
 
     const skipped = ballots.filter((b) => b.target === null).length;
     built.skipBtn.textContent = skipped ? `棄票（${skipped}）` : '棄票';
@@ -239,7 +243,7 @@ export function mount(root, ctx) {
 
   render();
   // 平票重投：上一個畫面已經說過要重新投票
-  if (!game().vote.restrict && !game().vote.ballots.length) sayLines(['vote']);
+  if (!game().vote.restrict && !game().vote.ballots.length) sayLines(['vote']).then((done) => { if (done) showHint(); });
   rafId = requestAnimationFrame(tick);
   return {
     update: render,
@@ -247,6 +251,7 @@ export function mount(root, ctx) {
       if (pending) clearTimeout(pending.timer);
       pending = null;
       cancelAnimationFrame(rafId);
+      stopFit?.();
       cap.destroy();
       stopVoice();
     },

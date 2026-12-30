@@ -62,7 +62,9 @@ export function sanitizeState(raw) {
       && (raw.screen !== 'TIEBREAK' || (okIds(g.tie.order) && okId(g.tie.order[g.tie.pos])))
       && (raw.screen !== 'VERDICT' || ['out', 'nobody', 'tie_again'].includes(g.verdict.kind))
       && (raw.screen !== 'RESULT' || g.result);
-    return ok ? { v: 1, screen: raw.screen, game: { ...g, angles: G.validAngles(g.angles, n) } } : initialState();
+    // 舊版存檔沒有的欄位補成空的
+    const list = (a) => (Array.isArray(a) ? a : []);
+    return ok ? { v: 1, screen: raw.screen, game: { ...g, angles: G.validAngles(g.angles, n), log: list(g.log), dayLog: list(g.dayLog) } } : initialState();
   } catch {
     return initialState();
   }
@@ -130,6 +132,7 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
       verdict: null,
       firstDeathDone: false, // 第一個有人死的晚上過了沒（只有那一晚有遺言）
       log: [], // 每晚做了什麼，結果頁用
+      dayLog: [], // 每次投票誰投給誰，結果頁用
       result: null,
     };
   }
@@ -196,9 +199,10 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
       edit((g) => { g.night.accepting = false; }, false);
     },
 
+    /** 狼人選人，可以一直改。null 是改回空刀。 */
     wolfPick(id) {
       const g = needPhase(G.WOLF);
-      if (!G.wolfChoices(g).includes(id)) throw new Error('不能選');
+      if (id !== null && !G.wolfChoices(g).includes(id)) throw new Error('不能選');
       edit((ng) => { ng.night.wolfTarget = id; }, false);
     },
 
@@ -288,9 +292,13 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
       if (ballots.length < v.order.length) { edit((ng) => { ng.vote.ballots = ballots; }); return; }
 
       const t = G.tallyVotes(ballots, choices);
+      const record = (ng, kind, id = null) => ng.dayLog.push({
+        round: ng.round, again: !!v.restrict, kind, id, ballots: ballots.map((b) => ({ voter: b.voter, target: b.target })),
+      });
       if (t.top.length > 1 && !v.restrict) {
         go('TIEBREAK', (ng) => {
           ng.vote.ballots = ballots;
+          record(ng, 'tie');
           ng.tie = { order: G.speakingOrder(ng.players, ng.speak.order[0], t.top), pos: 0, votes: t.max };
         });
         return;
@@ -303,6 +311,7 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
         } else {
           ng.verdict = { kind: t.top.length ? 'tie_again' : 'nobody' };
         }
+        record(ng, ng.verdict.kind, ng.verdict.id ?? null);
       });
     },
 
