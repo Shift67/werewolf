@@ -10,7 +10,7 @@ import { keepFit, nameLabel } from './namegrid.js';
 import { voteChoices, pickVoteColor, num } from '../game.js';
 import { createCaption } from './caption.js';
 import { sayLines, stopVoice } from '../voice.js';
-import { LAST_VOTE_HOLD_MS, TAP_GUARD_MS } from '../config.js';
+import { LAST_VOTE_HOLD_MS } from '../config.js';
 import { vibrate } from '../device.js';
 import { playSound } from '../audio.js';
 
@@ -59,7 +59,6 @@ export function mount(root, ctx) {
   let stopFit = null;
   let gone = false;
   let talking = false; // 主持人正在說「開始投票」，先顯示他的字幕
-  const openedAt = performance.now();
   const cap = createCaption('vote-hint'); // 主持人說完話，這裡改寫怎麼投
 
   function game() {
@@ -124,7 +123,7 @@ export function mount(root, ctx) {
     const g = game();
     const v = g.vote;
     if (pending || v.ballots.length >= v.order.length) return;
-    if (performance.now() - openedAt < TAP_GUARD_MS) return; // 上一頁的連點不算票
+    if (ctx.tooSoon(e)) return; // 上一頁、剛關掉的視窗的連點不算票
     if (!voteChoices(g.players, v.restrict).includes(target)) return;
     const btn = e.currentTarget;
     const r = btn.getBoundingClientRect();

@@ -85,6 +85,10 @@ export const BLACKOUT_MS = 600;
 // 調高：更不會誤按，但動作快的人會覺得按了沒反應。
 export const TAP_GUARD_MS = 450;
 
+// 視窗、選單剛跳出來多久內不能點（毫秒）。擋掉連點的第二下，不然點「選單」會變成「暫停」。
+// 調高：更不會誤按，但動作快的人要等一下。
+export const LAYER_GUARD_MS = 300;
+
 // 結果頁剛出來多久內不能按「再來一局」（毫秒）。誤按的話，大家的身分就看不到了。
 export const RESULT_GUARD_MS = 1200;
 

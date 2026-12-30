@@ -350,6 +350,11 @@ const TESTS = {
         for (let i = 0; i < 4; i++) { await (await p.finger([b]))(); await sleep(180); }
         assert.equal((await stored(p)).game.speak.pos, 1, '連點跳過了一個人');
         await sleep(600); await (await p.finger([b]))(); assert.equal((await stored(p)).game.speak.pos, 2, '停一下再按要有反應');
+        // 畫面卡住的時候連點：後面幾下晚了才輪到，也不能算
+        const s0 = await start('SPEAK'); await sleep(600); const b0 = await s0.mid('.actions .btn');
+        await s0.evaluate(() => document.querySelector('.actions .btn').addEventListener('click', () => { const end = performance.now() + 700; while (performance.now() < end); }, { once: true }));
+        await Promise.all([1, 2, 3].map(() => s0.finger([b0]).then((up) => up()))); await sleep(900);
+        assert.equal((await stored(s0)).game.speak.pos, 1, '畫面卡住時連點，跳過了一個人');
         const q = await start('SPEAK', { speak: { order: [0, 1, 2, 3, 4, 5], pos: 5 } }); await sleep(600);
         const c = await q.locator('.actions .btn').boundingBox(); await q.mouse.dblclick(c.x + c.width * 0.75, c.y + c.height / 2);
         const s = await stored(q); assert.equal(s.screen, 'VOTING'); assert.equal(s.game.vote.ballots.length, 0, '連點變成棄票');
@@ -357,6 +362,15 @@ const TESTS = {
         await r.waitForSelector('.actions:not(.is-hidden)', { timeout: 15000 }); await sleep(600); const d = await r.mid('.actions .btn');
         for (let i = 0; i < 5; i++) { await (await r.finger([[d[0] + 120, d[1]]]))(); await sleep(200); }
         assert.equal((await stored(r)).screen, 'RESULT', '連點直接開了新的一局');
+      },
+      async 連點選單和視窗不會按到別的() {
+        const p = await start('VOTING'); await sleep(600);
+        const twice = async (sel) => { const m = await p.mid(sel); for (let i = 0; i < 2; i++) { await (await p.finger([m]))(); await sleep(130); } await sleep(300); };
+        await twice('.menu-btn'); assert.equal(await p.locator('.menu-panel').count(), 1, '連點「選單」變成別的');
+        await twice('.menu-item >> nth=0'); assert.equal(await p.locator('.pause').count(), 1, '連點「暫停」馬上就解除了');
+        await twice('.vote-btn >> nth=2'); assert.equal(await p.locator('.pause').count(), 0);
+        assert.equal((await stored(p)).game.vote.ballots.length, 0, '解除暫停的連點變成投票');
+        await sleep(300); await p.press('.vote-btn >> nth=2'); assert.equal((await stored(p)).game.vote.ballots.length, 1, '停一下再點要算票');
       },
       async 女巫連點不會誤用藥() { // 「先不要」換成「救」的那一刻，連點不能按下去
         const p = await open(browser, { sec: 12, game: nightGame('witch', { wolfTarget: 5 }) });

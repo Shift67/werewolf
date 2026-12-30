@@ -47,6 +47,7 @@ function look() {
     title: document.title,
     url: location.pathname + location.search + location.hash,
     caps: window.__caps.splice(0),
+    clicks: window.__clicks,
     all: (layer?.innerText || '').replace(/\s+/g, ' '),
     round: text('.round-label'),
     btns: layer ? all('button', layer).filter((b) => !b.matches('.night-seat, .vote-btn')).map(btn) : [],
@@ -77,6 +78,7 @@ class Robot {
     this.no = no;
     this.rnd = random(Number(SEED) * 1000 + no);
     this.trail = []; // 最近做了什麼，出錯時印出來
+    this.lost = []; // 點了卻沒有收到的按鈕
   }
 
   fail(why) { throw new Error(why); }
@@ -104,6 +106,9 @@ class Robot {
     await this.page.addInitScript((s) => {
       if (!sessionStorage.robot) { sessionStorage.robot = 1; localStorage.setItem('werewolf.settings', JSON.stringify(s)); }
       window.addEventListener('hushed', (e) => console.error(`吞掉的錯誤 ${e.detail?.stack || e.detail}`));
+      // 瀏覽器真的收到幾次點擊
+      window.__clicks = 0;
+      window.addEventListener('click', () => { window.__clicks += 1; }, true);
       // 主持人每說一句（字幕換一句）就記下來
       window.__caps = [];
       let last = '';
@@ -161,6 +166,7 @@ class Robot {
   async press(name, gone) {
     const times = name !== '收回上一票' && this.rnd.chance(0.3) ? 2 + this.rnd.int(3) : 1;
     this.trail.push(`按「${name}」x${times}`);
+    let before = -1; // 點下去之前收到幾次
     for (let i = 0; ; i++) {
       const ui = await this.look();
       if (gone(ui)) return ui;
@@ -171,7 +177,11 @@ class Robot {
         continue;
       }
       const b = this.btn(ui, name);
-      if (b && i % 6 === 0) await this.tap(b, times); // 剛換畫面的連點保護會吃掉第一下，過一下再點
+      if (b && i % 12 === 0) { // 剛換畫面的連點保護會擋掉第一下，過一下再點
+        if (ui.clicks === before) this.lost.push(name); // 不是被擋掉，是瀏覽器根本沒送出來
+        before = ui.clicks;
+        await this.tap(b, times);
+      }
       await sleep(12);
     }
   }
@@ -511,6 +521,7 @@ class Robot {
       this.check(!this.dead[this.first], '平安夜從出局的人開始發言');
     }
     await this.talk('speak', this.clockwise(this.first), () => '開始投票');
+    this.late = false;
     const one = await this.ballot(this.alive(), false);
     if (one.kind !== 'tie') return one;
     await this.talk('tiebreak', this.clockwise(this.first, one.top), () => '重新投票');
@@ -545,6 +556,7 @@ class Robot {
         const undo = this.btn(now, '收回上一票');
         await this.tap(undo);
         const back = await this.look();
+        this.late = back.screen !== 'voting'; // 手太慢，已經開票了，可能按到下一頁的按鈕
         if (back.screen === 'voting' && back.voter?.startsWith(`${me + 1} 號`)) cast.pop();
       }
     }
@@ -563,8 +575,9 @@ class Robot {
     const win = this.winner();
     const next = win ? '看結果' : kind === 'out' ? '留遺言' : '天黑';
     for (;;) {
-      const ui = await this.until((x) => x.screen === 'verdict' && this.btn(x, /^(看結果|留遺言|天黑)$/), '開票');
+      const ui = await this.until((x) => (x.screen === 'verdict' ? this.btn(x, /^(看結果|留遺言|天黑)$/) : this.late && x.screen !== 'voting'), '開票');
       if (!ui) continue;
+      if (ui.screen !== 'verdict') { if (next === '天黑') this.newNight(); break; }
       this.check(this.btn(ui, next), `開票後應該是「${next}」：${ui.btns.map((b) => b.text)}`);
       if (kind === 'out') this.check(same([ui.out?.num, ui.out?.votes, ui.out?.card], [`${id + 1} 號`, `${max} 票`, reveal ? LABEL[this.roles[id]] : null]), `出局的紙條不對：${JSON.stringify(ui.out)}`);
       else this.check(same(ui.done, ['沒有人出局', kind === 'nobody' ? '大家都棄票' : '又是平票']), `沒人出局的字不對：${ui.done}`);
@@ -611,6 +624,7 @@ class Robot {
   const wins = {};
   const messed = {};
   const failed = [];
+  const lost = [];
   let next = 0;
   let days = 0;
   const work = async () => {
@@ -631,6 +645,7 @@ class Robot {
         await r.page?.screenshot({ path: path.join(DIR, `robot-${r.no}.png`) }).catch(() => {});
       }
       for (const [k, v] of Object.entries(r.messed || {})) messed[k] = (messed[k] || 0) + v;
+      lost.push(...r.lost);
       await r.ctx?.close().catch(() => {});
     }
   };
@@ -638,5 +653,6 @@ class Robot {
   await browser.close();
   console.log(`  ${failed.length ? '失敗' : '通過'}  機器人玩了 ${total} 局、${days} 天，失敗 ${failed.length} 局（好人贏 ${wins.good || 0}、狼人贏 ${wins.wolf || 0}），${Math.round((Date.now() - t0) / 1000)} 秒`);
   console.log(`        搗亂：${Object.entries(messed).map(([k, v]) => `${k} ${v}`).join('、') || '沒有'}`);
+  console.log(`        點了沒收到：${lost.length ? lost.join('、') : '0 次'}`);
   process.exitCode = failed.length ? 1 : 0;
 })();

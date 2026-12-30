@@ -84,6 +84,12 @@ export function vibrate(ms) {
   }
 }
 
+/**
+ * 手指真的點下去的時間。不能用「現在」：畫面卡一下的話，排隊的連點會晚一點才輪到，看起來就不像連點了。
+ * 很舊的瀏覽器時間是另一種算法，會比「現在」大很多，就改用現在。
+ */
+export const tapTime = (e) => Math.min(performance.now(), e.timeStamp || Infinity);
+
 // 這些一碰到就算、不靠 click，也不用捲動。手指滑著放開的話，Chrome 會以為還在捲動，把下一次點擊吃掉，所以不讓它開始捲。
 // 一般按鈕不能放進來：iPad 上手指稍微動一下，click 就沒了。
 const NO_SCROLL = '.seat, .drag-handle, .night-seat, .night-pause, .screen-voting .vote-btn';

@@ -4,7 +4,11 @@
 function inPage(K) {
   const real = performance.now.bind(performance);
   const t0 = real();
-  performance.now = () => t0 + (real() - t0) * K;
+  const fast = (t) => t0 + (t - t0) * K;
+  performance.now = () => fast(real());
+  // 事件自己記的時間也要一起快轉
+  const stamp = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp').get;
+  Object.defineProperty(Event.prototype, 'timeStamp', { get() { return fast(stamp.call(this)); } });
   const setT = window.setTimeout.bind(window);
   const setI = window.setInterval.bind(window);
   // 很短的等待和 0.8 秒是在等真的聲音裝置，不能快轉

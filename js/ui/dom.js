@@ -74,8 +74,6 @@ export function closeDialogs() {
   for (const close of [...openDialogs]) close(null);
 }
 
-const DOUBLE_TAP_MS = 300; // 視窗剛跳出來的這段時間，按鈕先不算，免得連點直接選下去
-
 /**
  * 視窗。choices：[{ label, value, primary }]，回傳被選的 value；點背景或按 Esc 回傳 null。
  * onOpen(close)：視窗打開後呼叫，可以自己決定什麼時候關。
@@ -83,7 +81,6 @@ const DOUBLE_TAP_MS = 300; // 視窗剛跳出來的這段時間，按鈕先不�
 export function choose({ title, body, choices, dismissable = true, onOpen = null }) {
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
-    const openedAt = performance.now();
     let done = false;
     const close = (v) => {
       if (done) return;
@@ -94,14 +91,13 @@ export function choose({ title, body, choices, dismissable = true, onOpen = null
       if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus({ preventScroll: true });
       resolve(v);
     };
-    const tap = (v) => { if (performance.now() - openedAt > DOUBLE_TAP_MS) close(v); };
     const onKey = (e) => {
       if (e.key === 'Escape' && dismissable) { e.preventDefault(); close(null); }
     };
     const btns = choices.map((c) => h('button', {
       type: 'button',
       class: c.primary ? 'btn btn-primary' : 'btn',
-      onClick: () => tap(c.value),
+      onClick: () => close(c.value),
     }, c.label));
     const panel = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('p', { class: 'dialog-title' }, title),
@@ -109,7 +105,7 @@ export function choose({ title, body, choices, dismissable = true, onOpen = null
       h('div', { class: `dialog-actions${choices.length > 2 ? ' stacked' : ''}` }, btns));
     const wrap = h('div', {
       class: 'overlay',
-      onClick: (e) => { if (e.target === wrap && dismissable) tap(null); },
+      onClick: (e) => { if (e.target === wrap && dismissable) close(null); },
     }, panel);
     document.addEventListener('keydown', onKey, true);
     document.body.append(wrap);
