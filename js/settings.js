@@ -32,7 +32,7 @@ export function sanitizeSettings(raw) {
     rules: {
       reveal: bool(rules.reveal, d.rules.reveal),
       safeFirst: bool(rules.safeFirst, preset(count).safeFirst),
-      speed: Object.hasOwn(NIGHT_SECONDS, rules.speed) ? rules.speed : d.rules.speed,
+      speed: Object.keys(NIGHT_SECONDS).includes(rules.speed) ? rules.speed : d.rules.speed,
       talk: TALK_OPTIONS.includes(rules.talk) ? rules.talk : d.rules.talk,
     },
     angles: validAngles(raw.angles, count),

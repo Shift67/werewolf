@@ -3,7 +3,7 @@
 
 import { getContext, initAudio, wakeAudio } from './audio.js';
 import {
-  VOICE_VOLUME, LINE_GAP_MS, FALLBACK_CHAR_MS, FALLBACK_BASE_MS, SOUND_WAIT_MS, FETCH_TRIES, FETCH_RETRY_MS,
+  VOICE_VOLUME, LINE_GAP_MS, LINE_WAIT_MS, FALLBACK_CHAR_MS, FALLBACK_BASE_MS, SOUND_WAIT_MS, FETCH_TRIES, FETCH_RETRY_MS,
 } from './config.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -13,8 +13,11 @@ const texts = new Map(); // 代號 → 台詞
 const buffers = new Map(); // 代號 → 解碼好的聲音
 const jobs = new Map(); // 代號 → 正在下載和解碼
 
+const WAKE_UP = 'dawn'; // 「天亮了，請睜眼」：白天靜音也要出聲，不然大家會一直閉著眼睛
+
 let muted = false;
 let forced = false; // 晚上不能靜音
+let saying = ''; // 正在說哪一句
 let current = null; // 正在播的 { src, gain }
 let token = 0; // 每次開始播新的東西就加一，舊的自動作廢
 let shot = 0; // 第幾次出聲，補播時用來確認還是同一句
@@ -110,7 +113,7 @@ export function lineMs(id) {
   return FALLBACK_BASE_MS + Array.from(lineText(id)).length * FALLBACK_CHAR_MS;
 }
 
-const volume = () => (muted && !forced ? 0 : VOICE_VOLUME);
+const volume = () => (muted && !forced && saying !== WAKE_UP ? 0 : VOICE_VOLUME);
 
 export function setMuted(v) {
   muted = !!v;
@@ -182,6 +185,7 @@ function play(buffer) {
 
 function emit(id) {
   silence();
+  saying = id;
   caption?.(lineText(id));
   const b = buffers.get(id);
   if (!b) { if (volume() > 0) speak(lineText(id)); return; }
@@ -198,12 +202,24 @@ export function playLine(id) {
   emit(id);
 }
 
+/** 剛重新整理，語音還在載：先出字幕，聲音最多等一下下，第一句才不會沒聲音。 */
+async function settle(id) {
+  if (buffers.has(id)) return;
+  const late = wait(LINE_WAIT_MS);
+  if (!texts.size) await Promise.race([loadList(), late]);
+  if (!jobs.has(id)) return;
+  caption?.(lineText(id));
+  await Promise.race([jobs.get(id), late]);
+}
+
 /** 照順序播好幾句。onLine(id) 在每句開始時呼叫；播完回傳 true，中途被取消回傳 false。 */
 export async function sayLines(ids, onLine = null) {
   const mine = ++token;
   await wakeAudio(); // 睡著的話先叫醒，第一句才不會沒聲音
   if (token !== mine) return false;
   for (const id of ids) {
+    await settle(id);
+    if (token !== mine) return false;
     emit(id);
     onLine?.(id);
     await wait(lineMs(id) + LINE_GAP_MS);

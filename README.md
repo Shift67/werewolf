@@ -36,6 +36,8 @@ python3 -m http.server 8765
 | 主持人的台詞 | `data/voice-lines.json`，改完跑 `python3 scripts/build-voice.py --all` |
 | 規則和勝負 | `js/game.js` |
 | 晚上的流程 | `js/night.js`（時間表不能看角色活著沒有，會洩漏身分） |
+| 顏色 | `css/style.css` 最上面。紅色只能代表狼人，看身分的紙條不能用 |
+| 畫面上的字 | 改完跑 `npm run check`，說缺字的話再跑 `python3 scripts/build-fonts.py` |
 
 語音需要 `pip install edge-tts` 和 ffmpeg。語音服務常常斷線，程式會自己重試。
 
@@ -43,7 +45,10 @@ python3 -m http.server 8765
 
 1. 版本號加 0.1，改 `js/version.js`、`CHANGELOG.md`、`sw.js` 的快取版本。
 2. 跑 `npm test` 和 `npm run check`。
-3. 跑瀏覽器測試：`node tests/e2e.cjs play`，另外還有 `shots`、`secret`、`resume`、`day`、`offline`。
+3. 開著伺服器，跑瀏覽器測試（需要 Playwright）。一次跑一個，電腦太忙結果會不準：
+   - `node tests/robot.cjs 40`：機器人用觸控玩 40 局，每一步都跟規則對答案，中間會亂搗蛋
+   - `node tests/shots.cjs`：每個畫面在 14 種螢幕截圖，檢查字有沒有被切掉、疊在一起
+   - `node tests/e2e.cjs all`：保密、中斷、沒聲音、離線、首頁等等
 4. 推到 `main`，GitHub Pages 會自動更新。
 
-字型是 LXGW WenKai TC 和 Noto Sans TC，授權在 `fonts/`。
+字型是 LXGW WenKai TC（「狼」這幾個字換成 LXGW WenKai 的寫法）和 Noto Sans TC，授權在 `fonts/`。

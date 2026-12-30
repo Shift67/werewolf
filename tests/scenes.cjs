@@ -1,6 +1,7 @@
 // 測試用的存檔和畫面清單：每個畫面怎麼走到。e2e.cjs 的 shots 會把每個畫面在每種尺寸跑一遍。
 
-const NAMES = ['小明', '阿華', '小美', '大雄', '阿凱', '小芳', '志明', '春嬌', '名字超級無敵長的那個人', '佩佩'];
+// 可以換一組名字試排版：NAMES='甲|乙|……' node tests/shots.cjs
+const NAMES = process.env.NAMES?.split('|') || ['小明', '阿華', '小美', '大雄', '阿凱', '小芳', '志明', '春嬌', '名字超級無敵長的那個人', '佩佩'];
 const ROLE = { W: 'wolf', S: 'seer', T: 'witch', V: 'villager' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const even = (n) => Array.from({ length: n }, (_, i) => (180 + (i * 360) / n) % 360);
@@ -82,7 +83,7 @@ const SCENES = {
   'witch-pick': [night('witch', { wolfTarget: 8 }, { dead: [4] }), async (p) => { await wake(p, '女巫'); await seat(p, 1); await sleep(100); }],
   'witch-self': [night('witch', { wolfTarget: 2 }, { round: 2, dead: [4] }), (p) => wake(p, '女巫')],
   'seer-pick': [night('seer'), async (p) => { await wake(p, '預言家'); await seat(p, 6); await sleep(100); }],
-  'seer-done': [night('seer'), async (p) => { await wake(p, '預言家'); await seat(p, 6); await sleep(350); await p.click('.night-btn'); await sleep(100); }],
+  'seer-done': [night('seer'), async (p) => { await wake(p, '預言家'); await seat(p, 6); await sleep(50); await p.click('.night-btn'); await sleep(100); }],
   'nobody-acts': [night('seer', {}, { dead: [1] }), (p) => wake(p, '預言家')],
   gate: [save(R, 'SPEAK'), () => sleep(200)],
   'gate-night': [night('witch'), () => sleep(200)],

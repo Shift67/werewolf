@@ -12,6 +12,7 @@ import { openHowto } from './howto.js';
 import { stepper, toggleRow, segmented, fold } from './controls.js';
 import { TALK_OPTIONS, LID_MS } from '../config.js';
 import { sayLines, stopVoice, setForced } from '../voice.js';
+import { keepAwake } from '../device.js';
 import { playSound } from '../audio.js';
 import {
   MIN_PLAYERS, MAX_PLAYERS, cleanName, fillEmptyName, preset, maxWolves,
@@ -144,19 +145,23 @@ export function mount(root, ctx) {
   const startBtn = h('button', { type: 'button', class: 'btn btn-primary btn-block', onClick: begin }, '開始');
 
   async function begin() {
-    // iPad 上點按鈕不一定會讓輸入框失焦，這裡統一整理一次名字
+    // iPad 上點按鈕不會讓輸入框失焦：先收起鍵盤，再整理一次名字
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     visible().forEach((n, i) => { s.names[i] = cleanName(n) || fillEmptyName(visible(), i); });
     save();
     if (!check().ok) { refresh(); return; }
     if (starting) return;
     starting = true;
     ctx.unlock(); // iOS 要在點擊當下初始化聲音。發身分還用不到主持人，不用等
+    keepAwake(true); // 螢幕不要暗掉，也要在點擊當下要求
     const curtain = h('div', { class: 'curtain', style: { '--lid-ms': `${LID_MS}ms` }, 'aria-hidden': 'true' });
     document.body.append(curtain);
     await Promise.all([
       new Promise((r) => setTimeout(r, reduced() ? 0 : LID_MS)),
       ctx.assetsReady(visible()),
     ]);
+    // 趁全黑捲回最上面。iOS 26 收起鍵盤後畫面會偏一點，捲動一次才會歸位
+    window.scrollTo(0, 0);
     ctx.start();
     curtain.remove();
     starting = false;
@@ -175,7 +180,8 @@ export function mount(root, ctx) {
     rules.setCount(`${s.rules.reveal ? '公開身分' : '不公開身分'} · 發言${s.rules.talk ? ` ${s.rules.talk} 秒` : '不限時'}`);
     const ok = check();
     startBtn.disabled = !ok.ok;
-    reason.textContent = ok.reason;
+    // 狼人只比好人少一個：可以開始，但第一個好人出局就結束了，先說一聲
+    reason.textContent = ok.reason || (s.wolves >= s.count - s.wolves - 1 ? '狼人這麼多，第一個好人出局就結束了' : '');
   }
 
   const count = (label, control, cls = '') => h('div', { class: `count ${cls}`.trim() }, h('span', { class: 'count-label' }, label), control);

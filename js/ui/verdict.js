@@ -23,6 +23,7 @@ export function mount(root, ctx, state) {
   let timer = 0;
   let stage;
   let slip = null;
+  let card = null; // 公開身分時翻出來的牌
   let lines = [kind];
 
   if (out) {
@@ -59,12 +60,20 @@ export function mount(root, ctx, state) {
   const actions = h('div', { class: 'actions is-hidden' }, btn);
   root.append(topbar(ctx, h('span', { class: 'round-label' }, `第 ${g.round} 天`)), cap.el, stage, actions);
 
+  /** 他的牌從中間展開，蓋在紙條上。 */
+  const showCard = () => {
+    if (card || !out || !g.rules.reveal) return;
+    card = roleCard(g.players[id].role, 'div', { class: 'out-card' });
+    slip.append(card);
+  };
   sayLines(lines, (line) => {
     if (!line.startsWith('is_')) return;
-    // 他的牌從中間展開，蓋在紙條上
-    slip.append(roleCard(g.players[id].role, 'div', { class: 'out-card' }));
+    showCard();
     playSound('unfold');
-  }).then(() => actions.classList.remove('is-hidden'));
+  }).then(() => {
+    showCard(); // 主持人說到一半被打斷，牌也要翻出來
+    actions.classList.remove('is-hidden');
+  });
 
   return {
     update() {},

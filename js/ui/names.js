@@ -1,7 +1,7 @@
 // 首頁的名字清單：號碼加名字，按住右邊的把手拖動可以換順序。寬的畫面排成兩欄，號碼往下數再換到右邊。
 
 import { h } from './dom.js';
-import { NAME_MAX, cleanName, fillEmptyName } from '../game.js';
+import { cleanName, cutName, fillEmptyName } from '../game.js';
 
 /**
  * getNames()：目前每個人的名字；setName(i, 文字)：打字時就更新；
@@ -42,7 +42,7 @@ export function createNames({ getNames, setName, commit, reorder }) {
       'aria-label': `第 ${i + 1} 位的名字`,
     });
     const limit = () => {
-      const flat = Array.from(input.value.replace(/[\r\n]+/g, '')).slice(0, NAME_MAX).join('');
+      const flat = cutName(input.value.replace(/[\r\n]+/g, ''));
       if (flat !== input.value) input.value = flat;
       fitInput(input);
     };
@@ -90,7 +90,11 @@ export function createNames({ getNames, setName, commit, reorder }) {
       const far = (r) => (r.offsetLeft - x) ** 2 + (r.offsetTop - y) ** 2;
       const all = rows();
       const target = all.reduce((best, r) => (far(r) < far(best) ? r : best), all[0]);
-      if (target !== li) list.insertBefore(li, all.indexOf(target) > all.indexOf(li) ? target.nextSibling : target);
+      // 只搬其他格，不搬手指按著的這一格：一搬動，手指就跟丟了
+      const from = all.indexOf(li);
+      const to = all.indexOf(target);
+      if (to > from) li.before(...all.slice(from + 1, to + 1));
+      else if (to < from) li.after(...all.slice(to, from));
       li.style.transform = `translate(${x - li.offsetLeft}px, ${y - li.offsetTop}px)`;
     };
     // 拖到畫面上下邊緣時自動捲動
@@ -110,16 +114,16 @@ export function createNames({ getNames, setName, commit, reorder }) {
     const onEnd = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
       cancelAnimationFrame(raf);
-      handle.removeEventListener('pointermove', onMove);
-      handle.removeEventListener('pointerup', onEnd);
-      handle.removeEventListener('pointercancel', onEnd);
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onEnd);
+      document.removeEventListener('pointercancel', onEnd);
       li.classList.remove('dragging');
       li.style.transform = '';
       reorder(rows().map((r) => Number(r.dataset.index)));
     };
-    handle.addEventListener('pointermove', onMove);
-    handle.addEventListener('pointerup', onEnd);
-    handle.addEventListener('pointercancel', onEnd);
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onEnd);
+    document.addEventListener('pointercancel', onEnd);
     raf = requestAnimationFrame(loop);
   }
 

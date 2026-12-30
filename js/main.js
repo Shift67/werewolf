@@ -119,6 +119,7 @@ const ctx = {
 
   replay() {
     ctx.unlock();
+    ctx.setMuted(false);
     actions.replay();
   },
 };
@@ -128,7 +129,10 @@ function render({ force = false, options = {} } = {}) {
   const s = store.get();
   const g = s.game;
   const key = `${s.screen}-${{ WORDS: g?.words, SPEAK: g?.speak, TIEBREAK: g?.tie }[s.screen]?.pos ?? ''}`;
-  if (key !== turnKey) { turnKey = key; turnAt = performance.now(); }
+  if (key !== turnKey) {
+    if (turnKey) turnAt = performance.now(); // 剛打開的第一頁前面沒有東西可以連點，不用擋
+    turnKey = key;
+  }
   keepAwake(IN_GAME.has(s.screen));
   if (!force && current && current.screen === s.screen) {
     current.view.update?.(s);
@@ -148,7 +152,15 @@ function render({ force = false, options = {} } = {}) {
   current.view = VIEWS[s.screen].mount(el, ctx, s, { arrived, ...options }) || {};
 }
 
-store.subscribe(() => render());
+/** 遊戲中調過的座位也存回設定，之後回首頁再開一局，不用重排一次。 */
+function keepSeats() {
+  const { game } = store.get();
+  if (!game || game.players.length !== settings.count || game.angles.every((a, i) => a === settings.angles[i])) return;
+  settings.angles = game.angles.slice();
+  saveSettings(settings);
+}
+
+store.subscribe(() => { keepSeats(); render(); });
 
 /** 切到背景、鎖螢幕、來電、長按暫停。晚上和天亮：立刻收掉畫面和聲音，只留「繼續」。 */
 function interrupt() {
@@ -171,6 +183,7 @@ function interrupt() {
  */
 function showGate() {
   gate = true;
+  turnKey = 'gate';
   const { screen, game } = store.get();
   const guarded = GUARDED.has(screen);
   setStage(guarded ? 'black' : null);
@@ -183,6 +196,7 @@ function showGate() {
       busy = true;
       go.disabled = true;
       gateBroken = false;
+      keepAwake(true); // 第一次要在點擊當下要求，Safari 才會答應
       // 晚上和天亮全靠主持人的聲音，聽不到就先停在這裡
       const ok = guarded ? await ensureSound(ctx) : (ctx.unlock(), true);
       if (!ok || gateBroken || document.visibilityState !== 'visible') { busy = false; go.disabled = false; return; }

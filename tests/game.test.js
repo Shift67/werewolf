@@ -287,6 +287,11 @@ t('紙條：四種身分的說明一樣長，版面才不會洩漏；投票沒�
   assert.deepEqual(Object.values(G.ROLE_DESC).map((x) => Array.from(x).length), [11, 11, 11, 11]);
   for (const c of G.VOTE_COLORS) { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); assert.ok(!(r > 180 && g < 70 && b < 80), c); }
 });
+t('名字裡的表情符號和國旗算一個字，不會被拆壞', () => {
+  assert.deepEqual(G.splitChars('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u{1F1F9}\u{1F1FC}小明').length, 4);
+  assert.equal(G.cleanName('  \u{1F1F9}\u{1F1FC}  阿國 '), '\u{1F1F9}\u{1F1FC} 阿國'); assert.equal(G.cleanName('長'.repeat(30)).length, 12);
+  assert.equal(G.cleanName('a'.repeat(30)).length, 20); assert.equal(G.cleanName(`${'長'.repeat(6)}${'a'.repeat(30)}`).length, 16); assert.equal(G.cleanName(`${'a'.repeat(19)} b`), 'a'.repeat(19));
+});
 t('v1.2 的存檔沒有投票經過，照樣可以接著玩、結果頁也打得開', () => {
   const s = night('WSTVVV'); run(s, { wolf: 3 }); const st = JSON.parse(JSON.stringify(s.get())); delete st.game.dayLog; delete st.game.log;
   const ok = sanitizeState(st); assert.equal(ok.screen, 'DAWN'); assert.deepEqual([ok.game.dayLog, ok.game.log], [[], []]);

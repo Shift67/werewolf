@@ -15,7 +15,24 @@ import { sayLines, stopVoice } from '../voice.js';
 import { ensureSound } from './soundcheck.js';
 import { staysAwake } from '../device.js';
 import { BLACKOUT_MS } from '../config.js';
-import { num } from '../game.js';
+import { num, splitChars } from '../game.js';
+
+const WORD_MAX = 14;
+/** 名字拆成一個一個字，進場時各自收攏。英文單字包在一起，太長要換行時才不會從單字中間斷開。 */
+function nameLetters(name) {
+  const chars = splitChars(name);
+  const mid = (chars.length - 1) / 2;
+  const out = [];
+  let word = null;
+  chars.forEach((c, k) => {
+    if (c === ' ') { out.push(c); word = null; return; }
+    const ch = h('span', { class: 'ch', style: { '--spread': `${(k - mid) * 0.35}em` } }, c);
+    if (!/^[\u0021-\u024F]$/.test(c)) { out.push(ch); word = null; return; }
+    if (!word || word.children.length >= WORD_MAX) { word = h('span', { class: 'word' }); out.push(word); }
+    word.append(ch);
+  });
+  return out;
+}
 
 export function mount(root, ctx) {
   let mode = 'handoff'; // 'handoff' | 'look' | 'black'
@@ -62,10 +79,7 @@ export function mount(root, ctx) {
   // (a) 交接畫面：全黑舞台，名字由模糊到清楚、字距由寬收攏
   function renderHandoff(g, i) {
     const name = g.players[i].name;
-    const chars = Array.from(name);
-    const mid = (chars.length - 1) / 2;
-    const nameEl = h('p', { class: 'handoff-name', style: nameStyle(name, 140, 36, '(min(100vw, 760px) - 48px)') },
-      chars.map((c, k) => h('span', { class: 'ch', style: { '--spread': `${(k - mid) * 0.35}em` } }, c)));
+    const nameEl = h('p', { class: 'handoff-name', style: nameStyle(name, 140, 36, '(min(100vw, 760px) - 48px)') }, nameLetters(name));
     root.append(
       topbar(ctx, progress(g)),
       h('div', { class: 'stage handoff' },

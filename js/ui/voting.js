@@ -57,6 +57,8 @@ export function mount(root, ctx) {
   let pending = null; // 最後一票還沒送出：{ timer, target, at, color }
   let built = null;
   let stopFit = null;
+  let gone = false;
+  let talking = false; // 主持人正在說「開始投票」，先顯示他的字幕
   const openedAt = performance.now();
   const cap = createCaption('vote-hint'); // 主持人說完話，這裡改寫怎麼投
 
@@ -103,12 +105,15 @@ export function mount(root, ctx) {
       voters,
       h('div', { class: 'actions actions-row' }, undoBtn, skipBtn));
     built = { key: voteKey(g), grid, buttons, voterEl, voters, undoBtn, skipBtn, freshIndex: -1 };
-    showHint();
     stopFit?.();
     stopFit = keepFit(grid);
   }
 
-  const showHint = () => { cap.el.textContent = game().vote.restrict ? '只能投平票的人，點一下就算一票' : '點你要投的人，點一下就算一票'; };
+  const showHint = () => {
+    if (talking) return;
+    cap.el.textContent = pending ? '馬上開票，要改現在按「收回上一票」'
+      : game().vote.restrict ? '只能投平票的人，點一下就算一票' : '點你要投的人，點一下就算一票';
+  };
 
   function voteKey(g) {
     const v = g.vote;
@@ -224,6 +229,8 @@ export function mount(root, ctx) {
     built.skipBtn.textContent = skipped ? `棄票（${skipped}）` : '棄票';
     built.skipBtn.disabled = voterId == null;
     built.undoBtn.disabled = ballots.length === 0;
+    if (pending) talking = false;
+    showHint();
   }
 
   // 火焰框動畫：約 30fps 重畫有 2 票以上的名條；減少動態時停在固定的樣子
@@ -241,13 +248,15 @@ export function mount(root, ctx) {
     }
   };
 
+  // 平票重投的話，上一個畫面已經說過要重新投票
+  talking = !game().vote.restrict && !game().vote.ballots.length;
   render();
-  // 平票重投：上一個畫面已經說過要重新投票
-  if (!game().vote.restrict && !game().vote.ballots.length) sayLines(['vote']).then((done) => { if (done) showHint(); });
+  if (talking) sayLines(['vote']).then(() => { talking = false; if (!gone) showHint(); });
   rafId = requestAnimationFrame(tick);
   return {
     update: render,
     destroy() {
+      gone = true;
       if (pending) clearTimeout(pending.timer);
       pending = null;
       cancelAnimationFrame(rafId);

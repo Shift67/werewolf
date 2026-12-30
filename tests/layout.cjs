@@ -7,7 +7,7 @@ module.exports = function layoutProblems({ minFont = 10.5 } = {}) {
   const H = window.innerHeight;
   const layer = document.querySelector('.pause, .overlay, .sheet, .peek') || document.getElementById('app');
   // 可以上下捲的地方，上下超出是正常的
-  const SCROLLS = '.home, .result, .sheet-body, .changelog-list, .menu-panel';
+  const SCROLLS = '.home, .result, .sheet-body, .changelog-list';
   const BARS = '.start-bar, .result-actions, .sheet-actions, .dialog-actions';
   // 故意蓋在別的東西上面的小標籤
   const ON_TOP = '.vote-stamp, .vote-self, .seat-stamp, .out-card, .out-stamp, .stamp, .mute-tag, .caption-night, .night-pause';

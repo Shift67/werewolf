@@ -3,7 +3,9 @@
 // ---------- 人數和角色 ----------
 export const MIN_PLAYERS = 4;
 export const MAX_PLAYERS = 10;
+// 名字最長：英文字母 20 個、中文字 12 個。調大的話，手機上 10 個人都用長名字會擠在一起。
 export const NAME_MAX = 20;
+export const NAME_MAX_WIDE = 12;
 
 // 每種人數的預設值：wolves 是狼人數，safeFirst 是「第一晚不殺人」。
 // 狼人調多：好人更難贏。safeFirst 開：人少時不會一開始就有人出局，但多等一晚。
@@ -59,6 +61,9 @@ export const LINE_GAP_MS = 250;
 
 // 白天點按鈕的聲音大小，0 到 1，0 是沒有。晚上永遠沒有。調高：回饋明顯，但多人輪流按會吵。
 export const TAP_VOLUME = 0.5;
+
+// 白天重新整理後，語音還沒載好的話，一句最多等多久（毫秒）。調高：比較不會漏掉聲音，但開頭可能停頓比較久。
+export const LINE_WAIT_MS = 1500;
 
 // 天黑前最多先等聲音準備多久（毫秒），還沒好就跳出提醒。調高：比較少看到提醒，但網路慢時按了要等。
 export const SOUND_WAIT_MS = 1500;

@@ -62,9 +62,19 @@ const FILES = [
 // no-cache：每個檔案都問過伺服器有沒有變，沒變就用剛剛下載過的，不會整份再載一次
 const fresh = (f) => new Request(f, { cache: 'no-cache' });
 
+/**
+ * 剛上線的那幾分鐘，伺服器可能還會給舊檔。網址加上版本號再拿，
+ * 才不會新舊混在一起存下來，之後一直是壞的。語音很少改、檔案又多，不用這樣。
+ */
+async function saveExact(cache, f) {
+  const res = await fetch(fresh(`${f}?${CACHE}`));
+  if (!res.ok) throw new Error(`載不到 ${f}`);
+  await cache.put(f, new Response(res.body, res));
+}
+
 /** 語音檔照 voice-lines.json 展開，改台詞時不用再改這裡。 */
-async function voiceFiles() {
-  const { lines, numbers } = await (await fetch(fresh('./data/voice-lines.json'))).json();
+async function voiceFiles(cache) {
+  const { lines, numbers } = await (await cache.match('./data/voice-lines.json')).json();
   return Object.keys(lines).flatMap((k) => (k.endsWith('_N')
     ? Array.from({ length: numbers }, (_, i) => `${k.slice(0, -1)}${i + 1}`) : [k]))
     .map((id) => `./audio/${id}.mp3`);
@@ -73,7 +83,8 @@ async function voiceFiles() {
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    await cache.addAll([...FILES, ...await voiceFiles()].map(fresh));
+    await Promise.all(FILES.map((f) => saveExact(cache, f)));
+    await cache.addAll((await voiceFiles(cache)).map(fresh));
     await self.skipWaiting();
   })());
 });

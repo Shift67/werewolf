@@ -28,6 +28,9 @@
   --font-ui: "Noto Sans TC", -apple-system, BlinkMacSystemFont, "PingFang TC", "Heiti TC", "Microsoft JhengHei", sans-serif;
   --font-card: "LXGW WenKai TC", "Kaiti TC", "BiauKai", "DFKai-SB", "STKaiti", serif;
 
+  /* 顏色都是自己配的，不要讓瀏覽器自動改成深色 */
+  color-scheme: only light;
+
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -54,6 +57,7 @@ html {
   text-size-adjust: 100%;
   /* 只能上下左右捲動：不能雙指縮放、不能雙擊縮放 */
   touch-action: pan-x pan-y;
+  overscroll-behavior: none;
   background: var(--bg);
 }
 
@@ -1105,6 +1109,11 @@ html[data-muted] .mute-tag {
   animation: name-in 400ms var(--settle) both;
 }
 
+.handoff-name .word {
+  display: inline-block;
+  white-space: nowrap;
+}
+
 @keyframes name-in {
   from { opacity: 0; filter: blur(14px); transform: translateX(var(--spread, 0)); }
   to { opacity: 1; filter: blur(0); transform: none; }
@@ -1628,14 +1637,20 @@ html[data-muted] .mute-tag {
   text-align: center;
 }
 
+/* 高度固定：換人投票時名字大小不同，名條也不能跟著上下跳，不然連續快點會點到別人 */
 .vote-voter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 68px;
   font-weight: 700;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
 .vote-hint {
-  min-height: 34px;
+  height: 34px;
+  min-height: 0;
   padding: 0;
   color: var(--muted);
   font-size: 17px;
@@ -1966,6 +1981,10 @@ html[data-muted] .mute-tag {
   z-index: 2;
   transform: rotate(6deg);
   animation: unfold 260ms var(--settle) both;
+}
+
+@media (max-width: 480px) {
+  .out-card { right: -5px; } /* 名字很長、紙條滿版的時候，牌角不能超出畫面 */
 }
 
 @keyframes unfold {
@@ -2956,6 +2975,20 @@ html[data-muted] .mute-tag {
   .night-btn.is-quiet { min-height: 58px; margin-top: 4px; }
 
   .vote-self { left: 4px; top: -5px; }
+
+  /* 選單排成兩欄，不用捲就看得到全部 */
+  .menu-panel {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 8px;
+    width: min(100%, 620px);
+  }
+
+  .menu-item { min-height: 58px; }
+
+  .menu-item:nth-child(2) { border-top-color: transparent; }
+
+  .menu-panel .credit { padding: 0; }
 }
 
 /* ---------- 減少動態：全部直接切換，紙條與印章的樣子保留 ---------- */

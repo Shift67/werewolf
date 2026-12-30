@@ -58,9 +58,18 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
       return b;
     });
     let now = { choices: [], onPick: null };
-    let paintedAt = 0;
+    let pressedAt = -1e9; // 上一次按中間的按鈕
+    let blockedAt = -1e9; // 上一次擋掉的連點
     function pick(id) {
       if (!locked && now.choices.includes(id)) now.onPick(id);
+    }
+    /** 中間的按鈕：按了之後會換成別的按鈕，連點不能接著按下去，不然「先不要」會變成「救」。 */
+    function press(fn) {
+      if (locked) return;
+      const t = performance.now();
+      if (t - pressedAt <= TAP_GUARD_MS || (t - blockedAt <= TAP_GUARD_MS && t - pressedAt <= TAP_GUARD_MS * 2)) { blockedAt = t; return; }
+      pressedAt = t;
+      fn();
     }
     const el = h('div', { class: `night-board${phase === WOLF ? ' is-wolf' : ''}` }, seats, center);
     return {
@@ -68,7 +77,6 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
       /** choices：可以點的人；selected：選中的人；lines：中間的字；actions：[[文字, 動作, 是不是次要]] */
       paint({ choices = [], selected = null, onPick = null, lines = [], actions = [] }) {
         now = { choices, onPick };
-        paintedAt = performance.now();
         seats.forEach((b, id) => {
           const can = choices.includes(id);
           b.disabled = !can;
@@ -80,7 +88,7 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
           h('p', { class: 'night-role' }, roleArt(phase), ROLE_LABEL[phase]),
           ...lines.map((t, i) => h('p', { class: i === 0 ? 'night-main' : 'night-sub' }, t)),
           ...actions.map(([label, fn, quiet]) => h('button', {
-            type: 'button', class: `night-btn${quiet ? ' is-quiet' : ''}`, onClick: () => { if (!locked && performance.now() - paintedAt > TAP_GUARD_MS) fn(); }, // 剛換上來的先不算，連點「先不要」才不會變成「救」
+            type: 'button', class: `night-btn${quiet ? ' is-quiet' : ''}`, onClick: () => press(fn),
           }, label)));
         this.fit();
       },

@@ -197,11 +197,13 @@ class Robot {
       if (['night', 'dawn'].includes(ui.screen)) this.check(now.screen === 'gate' || now.saved !== ui.saved, `切到背景回來，${ui.screen} 沒有收起來`);
       return true;
     }
-    if (what === 'turn') { await this.turn(); await sleep(60); return false; }
+    if (what === 'turn') { await this.turn(); await sleep(60); return true; }
     if (what === 'layout') {
       if (where === 'night' && !ui.open) return false;
       await sleep(350); // 等進場動畫跑完
-      const bad = (await this.page.evaluate(layoutProblems)).filter((b) => !(this.dragged && b.startsWith('座位疊')) && !/caption|疊在一起：(seat|night)|應該剛好/.test(b));
+      const problems = async () => (await this.page.evaluate(layoutProblems)).filter((b) => !(this.dragged && b.startsWith('座位疊')) && !/caption|疊在一起：(seat|night)|應該剛好/.test(b));
+      let bad = await problems();
+      if (bad.length) { await sleep(400); bad = await problems(); } // 電腦忙的時候動畫會慢，隔一下還在才算
       const now = await this.look();
       if (now.screen === ui.screen && now.role === ui.role && now.open === ui.open) this.check(!bad.length, `排版 ${ui.size.join('x')} ${ui.screen}：${bad.slice(0, 4).join('；')}`);
       return true;
@@ -256,7 +258,7 @@ class Robot {
     const { rnd } = this;
     const p = await this.look();
     this.check(p.over === 'peek' && p.votes.length === this.names.length, '「忘記身分」沒有列出每個人');
-    if (rnd.chance(0.2)) { await this.tap(this.btn(p, '取消')); return; }
+    if (rnd.chance(0.2)) { await sleep(GUARD + 30); await this.tap(this.btn(p, '取消')); return; }
     const id = rnd.int(this.names.length);
     await this.tap(p.votes[id]);
     const ask = await this.look();
@@ -402,7 +404,7 @@ class Robot {
         if (!ui) return;
         night.wolf = id;
       }
-      if (times && rnd.chance(0.1)) { await sleep(GUARD + 15); const b = this.btn(ui, '改成空刀'); await this.tap(b); ui = await this.look(); if (ui.role === '狼人' && ui.lines[0] === '選一個人') night.wolf = null; }
+      if (times && rnd.chance(0.1)) { const b = this.btn(ui, '改成空刀'); await this.tap(b); ui = await this.look(); if (ui.role === '狼人' && ui.lines[0] === '選一個人') night.wolf = null; }
       return;
     }
 
@@ -419,7 +421,6 @@ class Robot {
       } else this.check(!/被殺/.test(ui.all), `解藥用掉了還看得到誰被殺：${ui.lines}`);
       const plan = rnd.pick(['none', 'save', 'save', 'poison', 'poison', 'cancel']);
       if (plan === 'save' && this.potions.save && night.wolf != null && !blocked) {
-        await sleep(GUARD + 15);
         await this.tap(this.btn(ui, /^救/), rnd.pick([1, 3]));
         const now = await this.look();
         if (now.role === '女巫' && now.lines[0] === '已經用了解藥') { night.saved = true; this.potions.save = false; this.can(now, [], '救過人的女巫'); }
@@ -427,7 +428,6 @@ class Robot {
         let id;
         for (let i = 0; i < rnd.pick([1, 2]); i++) { id = rnd.pick(others); ui = await this.seat(ui, id, `毒 ${id + 1} 號？`); if (!ui) return; }
         if (plan === 'cancel' && rnd.chance(0.5)) return; // 沒按確定就不算
-        await sleep(GUARD + 15);
         await this.tap(this.btn(ui, plan === 'cancel' ? '先不要' : '確定下毒'), rnd.pick([1, 3]));
         const now = await this.look();
         if (now.role === '女巫' && now.lines[0] === `已經對 ${id + 1} 號下毒`) { night.poison = id; this.potions.poison = false; this.can(now, [], '下過毒的女巫'); }
@@ -442,7 +442,6 @@ class Robot {
     let id;
     for (let i = 0; i < rnd.pick([1, 1, 3]); i++) { id = rnd.pick(others); ui = await this.seat(ui, id, `${id + 1} 號`); if (!ui) return; }
     if (rnd.chance(0.1)) return; // 選了沒按查驗
-    await sleep(GUARD + 15);
     await this.tap(this.btn(ui, '查驗'), rnd.pick([1, 3]));
     const now = await this.look();
     if (now.role !== '預言家' || now.lines[0] === `${id + 1} 號`) return;
@@ -540,6 +539,7 @@ class Robot {
       if (now.screen === 'voting' && now.voter === ui.voter) continue; // 剛換畫面的保護時間，這一下不算
       if (now.screen === 'gate') continue;
       cast.push(t);
+      if (now.screen === 'voting') this.check(same(now.votes.map((v) => v.marks), now.votes.map((v) => cast.filter((c) => c === v.n - 1).length)), `投 ${t == null ? '棄票' : `${t + 1} 號`}，章蓋到別人身上`);
       if (last && now.screen === 'voting' && rnd.chance(0.15)) { // 最後一票開票前還可以反悔
         const undo = this.btn(now, '收回上一票');
         await this.tap(undo);

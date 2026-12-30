@@ -1,9 +1,9 @@
 // 遊戲純規則：分配身分、夜晚結算、發言順序、投票、勝負。
 // 這個檔案不碰 DOM、不碰 localStorage，方便用 node 跑單元測試。
 
-import { MIN_PLAYERS, MAX_PLAYERS, NAME_MAX, PRESETS } from './config.js';
+import { MIN_PLAYERS, MAX_PLAYERS, NAME_MAX, NAME_MAX_WIDE, PRESETS } from './config.js';
 
-export { MIN_PLAYERS, MAX_PLAYERS, NAME_MAX };
+export { MIN_PLAYERS, MAX_PLAYERS };
 
 export const WOLF = 'wolf';
 export const SEER = 'seer';
@@ -104,15 +104,30 @@ export function defaultName(i) {
   return `玩家 ${i + 1}`;
 }
 
+const segmenter = globalThis.Intl?.Segmenter ? new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' }) : null;
+/** 把文字拆成一個一個看得到的字：國旗、一家三口這種表情符號算一個，不會被拆壞。 */
+export const splitChars = (s) => (segmenter ? Array.from(segmenter.segment(s), (x) => x.segment) : Array.from(s));
+
 /** 換座位之後，沒改過的「玩家 k」跟著新號碼走，才不會 2 號叫「玩家 3」。 */
 export function renumberNames(names) {
   return names.map((n, i) => (/^玩家 \d+$/.test(cleanName(n)) ? defaultName(i) : n));
 }
 
-/** 去頭尾空白、合併連續空白、最多 20 個字。 */
+/** 太長的部分不要。英文 20 個字母、中文 12 個字，混著寫就按比例算。 */
+export function cutName(s) {
+  let used = 0;
+  let out = '';
+  for (const c of splitChars(s)) {
+    used += /^[\u0020-\u024F]$/.test(c) ? 1 / NAME_MAX : 1 / NAME_MAX_WIDE;
+    if (used > 1.001) break;
+    out += c;
+  }
+  return out;
+}
+
+/** 去頭尾空白、合併連續空白、太長就剪短。 */
 export function cleanName(raw) {
-  const s = String(raw ?? '').replace(/\s+/g, ' ').trim();
-  return Array.from(s).slice(0, NAME_MAX).join('');
+  return cutName(String(raw ?? '').replace(/\s+/g, ' ').trim()).trim();
 }
 
 /** 空白名字補成還沒被用掉的「玩家 k」。 */
