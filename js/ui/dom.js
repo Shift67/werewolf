@@ -26,6 +26,9 @@ export function h(tag, props, ...kids) {
   return el;
 }
 
+/** 出錯了但遊戲要繼續走：不印錯誤內容，免得 console 洩漏晚上的事。只發一個事件，自動測試會聽。 */
+export const hush = (error) => { window.dispatchEvent(new CustomEvent('hushed', { detail: error })); };
+
 /** 一句話照標點分段：太長要換行時，在標點後面換，不會把一個詞拆成兩半。 */
 export function phrases(text) {
   const parts = text.match(/[^，。：？！]*[，。：？！]+|[^，。：？！]+$/g) || [];

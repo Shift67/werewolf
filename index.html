@@ -65,7 +65,11 @@
 <script type="module" src="js/main.js"></script>
 </head>
 <body>
-<div id="app" class="app"></div>
+<div id="app" class="app"><p id="stuck" class="noscript" hidden>打不開嗎？重新整理一次。還是不行，就把系統或瀏覽器更新到最新版。</p></div>
 <noscript><p class="noscript">這個遊戲需要開啟 JavaScript 才能玩。</p></noscript>
+<script>
+// 程式沒跑起來（網路斷了、瀏覽器太舊）時，8 秒後說一聲，不要讓人一直看著黑畫面。用舊語法寫，舊瀏覽器才看得懂。
+setTimeout(function () { var el = document.getElementById('stuck'); if (el) el.hidden = false; }, 8000);
+</script>
 </body>
 </html>

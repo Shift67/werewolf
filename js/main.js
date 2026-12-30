@@ -2,12 +2,13 @@
 
 import { createStore, IN_GAME } from './state.js';
 import { loadSettings, saveSettings } from './settings.js';
+import { remove } from './storage.js';
 import { cleanName } from './game.js';
 import { initAudio, wakeAudio, warmTap, playSound, setInterruptHandler, setSoundMuted, getContext } from './audio.js';
 import { loadVoice, unlockVoice, stopVoice, setMuted } from './voice.js';
 import { installGuards, keepAwake, primeAwake } from './device.js';
 import { TAP_GUARD_MS, RESULT_GUARD_MS } from './config.js';
-import { h, confirm, setStage } from './ui/dom.js';
+import { h, confirm, hush, phrases, setStage } from './ui/dom.js';
 import { openMenu, closeMenu } from './ui/menu.js';
 import { closeHowto } from './ui/howto.js';
 import { closePeek } from './ui/peek.js';
@@ -55,14 +56,14 @@ let blockedAt = -1e9; // 上一次擋掉的點擊
 let newer = false; // 新版已經下載好，等著換
 
 // 所有動作都包一層：萬一有例外，畫面重畫一次，不讓 app 卡死。
-// 不印錯誤內容，避免 console 洩漏晚上的事。
 const actions = new Proxy(store.actions, {
   get(target, prop) {
     const fn = target[prop];
     return (...args) => {
       try {
         return fn(...args);
-      } catch {
+      } catch (e) {
+        hush(e);
         if (store.get().screen !== 'NIGHT') render({ force: true });
         return undefined;
       }
@@ -150,8 +151,30 @@ function render({ force = false, options = {} } = {}) {
   const arrived = lastScreen !== null && lastScreen !== s.screen;
   lastScreen = s.screen;
   current = { screen: s.screen, el, view: {} };
-  current.view = VIEWS[s.screen].mount(el, ctx, s, { arrived, ...options }) || {};
+  try {
+    current.view = VIEWS[s.screen].mount(el, ctx, s, { arrived, ...options }) || {};
+  } catch (e) {
+    hush(e);
+    rescue();
+    return;
+  }
   swapVersion();
+}
+
+/** 萬一有畫面打不開，不要留一片空白：可以重新打開，還是不行就放掉這一局（不會公布身分）。 */
+function rescue() {
+  stopVoice();
+  setStage();
+  current = null;
+  const home = store.get().screen === 'SETUP';
+  const button = (label, cls, fn) => h('button', { type: 'button', class: cls, onClick: () => { fn(); window.location.reload(); } }, label);
+  root.replaceChildren(h('main', { class: 'screen frame' },
+    h('div', { class: 'stage handoff' },
+      h('p', { class: 'done-title' }, '畫面打不開'),
+      h('p', { class: 'done-sub' }, phrases(home ? '先重新打開。還是不行，就清掉設定。' : '先重新打開，這一局不會不見。'))),
+    h('div', { class: 'actions actions-row' },
+      button(home ? '清掉設定' : '放棄這一局', 'btn', () => (home ? remove('settings') : store.actions.abandon())),
+      button('重新打開', 'btn btn-primary', () => {}))));
 }
 
 /** 遊戲中調過的座位也存回設定，之後回首頁再開一局，不用重排一次。 */

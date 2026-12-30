@@ -29,6 +29,7 @@ const PAGES = Number(process.env.PAGES || 5); // 同時開幾頁
     p.on('pageerror', (e) => say(`例外 ${e.message}`));
     await speedUp(p, K);
     await p.addInitScript(([g, names, s]) => {
+      window.addEventListener('hushed', (e) => console.error(`吞掉的錯誤 ${e.detail?.stack || e.detail}`));
       if (g && !sessionStorage.x) { sessionStorage.x = 1; localStorage.setItem('werewolf.state', JSON.stringify(g)); }
       localStorage.setItem('werewolf.settings', JSON.stringify({ count: 6, names, ...s }));
     }, [game, NAMES, set]);

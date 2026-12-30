@@ -145,6 +145,7 @@ button {
 
 .noscript {
   padding: 48px 24px;
+  color: #FFFFFF; /* 程式沒跑起來時，整頁是黑的 */
   text-align: center;
 }
 

@@ -7,7 +7,7 @@
 // - 女巫的語音永遠同一句；被殺的號碼只出現在女巫自己的畫面上。
 // - 預言家的兩種結果版面、顏色完全一樣，不能因為是狼人就用紅色。
 
-import { h, setStage } from './dom.js';
+import { h, hush, setStage } from './dom.js';
 import { roleArt } from './roleart.js';
 import { createLid } from './lid.js';
 import { createCaption } from './caption.js';
@@ -216,20 +216,26 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
   }
 
   // ---------- 照時間表走 ----------
+  function step(e, at) {
+    if (e.type === 'phase') ctx.actions.nightPhase(e.phase);
+    else if (e.type === 'say') playLine(e.line);
+    else if (e.type === 'open') { build(e.phase); lid.open(); hold.classList.add('is-on'); }
+    else if (e.type === 'count') Object.assign(countdown, { from: at, ms: e.ms });
+    else if (e.type === 'lock') { locked = true; ctx.actions.nightLock(); lid.close(); hold.classList.remove('is-on'); }
+    else if (e.type === 'clear') clear();
+    else if (e.type === 'black') cap.clear();
+    else if (e.type === 'end') {
+      ctx.actions.finishNight();
+      if (ctx.store.get().screen === 'NIGHT') ctx.interrupt(); // 天沒亮成，就停在「繼續」
+    }
+  }
+
   const phases = nightPhases(g0);
   const runner = createNightRunner({
     plan: planNight(g0, phases, NIGHT_SECONDS, lineMs, from),
     onStall: () => ctx.interrupt(),
-    onEvent(e, at) {
-      if (e.type === 'phase') ctx.actions.nightPhase(e.phase);
-      else if (e.type === 'say') playLine(e.line);
-      else if (e.type === 'open') { build(e.phase); lid.open(); hold.classList.add('is-on'); }
-      else if (e.type === 'count') Object.assign(countdown, { from: at, ms: e.ms });
-      else if (e.type === 'lock') { locked = true; ctx.actions.nightLock(); lid.close(); hold.classList.remove('is-on'); }
-      else if (e.type === 'clear') clear();
-      else if (e.type === 'black') cap.clear();
-      else if (e.type === 'end') ctx.actions.finishNight();
-    },
+    // 萬一有一步出錯，照樣走下一步，不能讓大家閉著眼睛一直等
+    onEvent(e, at) { try { step(e, at); } catch (error) { hush(error); } },
   });
 
   const paintTime = () => {

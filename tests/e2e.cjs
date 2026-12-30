@@ -41,6 +41,7 @@ async function open(browser, { size = 'pad', sec = null, game = null, settings =
   await p.addInitScript(([g, s, m]) => {
     if (g && !sessionStorage.x) { sessionStorage.x = 1; localStorage.setItem('werewolf.state', JSON.stringify(g)); }
     if (s && !localStorage.getItem('werewolf.settings')) localStorage.setItem('werewolf.settings', JSON.stringify(s));
+    window.addEventListener('hushed', (e) => console.error(`吞掉的錯誤 ${e.detail?.stack || e.detail}`));
     // 記下每一句字幕出現的時間、送出幾次主持人的聲音、幾次音效
     window.__say = []; window.__voice = 0; window.__sfx = 0;
     let last = '';
@@ -76,10 +77,25 @@ async function open(browser, { size = 'pad', sec = null, game = null, settings =
   p.press = async (sel) => (await p.finger([await p.mid(sel)]))();
   return p;
 }
+/** 把一個檔案改壞，看遊戲救不救得回來。 */
+const broken = (file, find, to) => (p) => p.route(`**/${file}`, async (r) => {
+  const src = await (await r.fetch()).text(); assert.ok(src.includes(find), `${file} 找不到要改壞的那一行`);
+  await r.fulfill({ contentType: 'text/javascript', body: src.replace(find, to) });
+});
 const at = (p, screen, ms = 40000) => p.waitForFunction((s) => JSON.parse(localStorage.getItem('werewolf.state')).screen === s, screen, { timeout: ms });
 /** 等到某個角色睜眼，而且眼皮完全打開（還在打開的時候，邊邊的號碼點不到）。 */
 const role = (p, r) => p.waitForFunction((x) => document.querySelector('.night-role')?.textContent === x && document.querySelector('.lid.is-open'), r, { timeout: 60000 }).then(() => sleep(1000));
 const nightGame = (phase, x = {}, extra = {}) => save('WSTVVVVV', 'NIGHT', { ...extra, night: { phase, accepting: true, wolfTarget: null, saved: false, poison: null, checked: null, ...x } });
+
+/** 連點的測試很看時間，要一個一個跑；其他的一起跑。 */
+async function runParts(parts) {
+  const names = Object.keys(parts);
+  const run = (n) => parts[n]().catch((e) => { e.message = `${n}：${e.message}`; throw e; });
+  for (const n of names.filter((x) => x.includes('連點'))) await run(n);
+  const rest = await Promise.allSettled(names.filter((x) => !x.includes('連點')).map(run));
+  const bad = rest.find((x) => x.status === 'rejected'); if (bad) throw bad.reason;
+  return names.join('、');
+}
 
 const TESTS = {
   async secret(browser) {
@@ -266,9 +282,7 @@ const TESTS = {
         assert.deepEqual(await p.evaluate(() => window.__gains), [1, 0]); assert.deepEqual(p.errors, []);
       },
     };
-    const r = await Promise.allSettled(Object.values(parts).map((f) => f()));
-    r.forEach((x, i) => { if (x.status === 'rejected') throw new Error(`${Object.keys(parts)[i]}：${x.reason.message}`); });
-    return Object.keys(parts).join('、');
+    return runParts(parts);
   },
 
   async home(browser) {
@@ -362,15 +376,23 @@ const TESTS = {
         await p.click('.menu-btn'); await p.click('text=玩法說明'); await p.locator('.sheet-actions .btn').dblclick(); await sleep(50);
         assert.equal((await stored(p)).game.speak.pos, 0);
       },
+      async 畫面打不開也救得回來() { // 不能留一片空白：可以重新打開，還是不行就放掉這一局
+        const p = await open(browser, { game: save('WSTVVV', 'VOTING'), route: broken('js/ui/voting.js', 'const cap = ', "throw new Error('壞掉'); const cap = ") });
+        await go(p); await p.waitForSelector('text=畫面打不開'); await sleep(650); await p.press('.btn >> text=重新打開');
+        await p.waitForSelector('text=有一局還沒玩完'); await go(p); await p.waitForSelector('text=畫面打不開'); await sleep(650);
+        await p.press('text=放棄這一局'); await p.waitForSelector('.screen-setup .deck'); assert.ok(p.errors.every((x) => x.includes('壞掉')), p.errors.join());
+      },
+      async 晚上出錯也會走完() { // 女巫的畫面壞掉，時間照走，天還是會亮
+        const p = await open(browser, { sec: 6, game: nightGame('intro'), route: broken('js/ui/night.js', 'const b = board(phase);', "if (phase === 'witch') throw new Error('壞掉'); const b = board(phase);") });
+        await go(p); await role(p, '狼人'); await role(p, '預言家'); await at(p, 'DAWN'); assert.ok(p.errors[0].includes('壞掉'), p.errors.join());
+      },
       async 發身分後可以再看一次() { // 大家都看完、還沒天黑：可以；還有人沒看：不行
         const p = await start('DEALING'); await p.click('.menu-btn'); await p.click('text=忘記身分'); await p.waitForSelector('.peek');
         const q = await start('DEALING', { dealing: { index: 2, seen: [true, true, false, false, false, false] } });
         await q.click('.menu-btn'); assert.equal(await q.locator('text=忘記身分').count(), 0);
       },
     };
-    const r = await Promise.allSettled(Object.values(parts).map((f) => f()));
-    r.forEach((x, i) => { if (x.status === 'rejected') throw new Error(`${Object.keys(parts)[i]}：${x.reason.message}`); });
-    return Object.keys(parts).join('、');
+    return runParts(parts);
   },
 
   async offline(browser) {

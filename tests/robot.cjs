@@ -103,6 +103,7 @@ class Robot {
     };
     await this.page.addInitScript((s) => {
       if (!sessionStorage.robot) { sessionStorage.robot = 1; localStorage.setItem('werewolf.settings', JSON.stringify(s)); }
+      window.addEventListener('hushed', (e) => console.error(`吞掉的錯誤 ${e.detail?.stack || e.detail}`));
       // 主持人每說一句（字幕換一句）就記下來
       window.__caps = [];
       let last = '';
