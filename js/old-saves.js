@@ -19,3 +19,10 @@ export function upgradeGame(g) {
     players: g.players.map((p) => (p.out?.by === 'wolf' ? { ...p, out: { ...p.out, by: 'kill' } } : p)),
   };
 }
+
+/** 打開了哪些職業。v1.7 以前預言家和女巫每局都有，只記另外打開的（extras）。 */
+export function savedJobs(raw, mode) {
+  const { jobs, on } = mode.roles;
+  const list = Array.isArray(raw.jobs) ? raw.jobs : [...on, ...(Array.isArray(raw.extras) ? raw.extras : [])];
+  return jobs.filter((id) => list.includes(id));
+}

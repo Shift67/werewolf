@@ -1,4 +1,4 @@
-// SETUP 首頁：上面是黑夜（遊戲名、人數、狼人、一人一張的牌），下面是白天（名字、試聽、座位、規則）。
+// SETUP 首頁：上面是黑夜（遊戲名、人數、狼人、職業牌），下面是白天（名字、試聽、座位、規則）。
 // 按「開始」時黑色從上下闔起來，接到傳平板的全黑畫面。
 
 import { credit } from './credit.js';
@@ -17,7 +17,7 @@ import { sayLines, stopVoice, setForced } from '../voice.js';
 import { keepAwake } from '../device.js';
 import { playSound } from '../audio.js';
 import {
-  ROLE, ROLES, cleanName, roleCounts, usableExtras, fillEmptyName, preset, maxWolves,
+  ROLES, cleanName, roleCounts, usableJobs, fillEmptyName, preset, maxWolves,
   validateRoles, validateNames, evenAngles, normAngle, renumberNames, ringOrder,
 } from '../game.js';
 
@@ -28,12 +28,16 @@ export function mount(root, ctx) {
   const save = () => ctx.saveSettings(s);
   const visible = () => s.names.slice(0, s.count);
   const mode = modeOf(s.mode);
-  const extras = () => usableExtras(mode, s.count, s.extras);
-  const roles = () => { const c = roleCounts(s.count, s.wolves, extras(), mode); return ROLES.filter((r) => c[r]); };
+  const jobs = () => usableJobs(mode, s.count, s.jobs);
+  const roles = () => { const c = roleCounts(s.count, s.wolves, jobs(), mode); return ROLES.filter((r) => c[r]); };
   setStage('home');
 
   // ---------- 人數、狼人、牌 ----------
-  const deck = createDeck();
+  const deck = createDeck(mode, (id) => {
+    s.jobs = mode.roles.jobs.filter((x) => (x === id ? !s.jobs.includes(x) : s.jobs.includes(x)));
+    save();
+    refresh();
+  });
   const countStep = stepper({
     label: '人數', value: s.count, min: mode.min, max: mode.max,
     onChange: (n) => { playSound('count', n - mode.min); setCount(n); },
@@ -113,7 +117,7 @@ export function mount(root, ctx) {
     h('div', { class: 'seat-setup' }, seatMap.el));
 
   // ---------- 規則 ----------
-  // 全部照 js/rules.js、js/modes.js 和角色檔案自動排出來，加規則或角色不用改這裡。
+  // 全部照 js/rules.js 和 js/modes.js 自動排出來，加規則不用改這裡。
   const block = (title, desc, control) => h('div', { class: 'rule-block' },
     h('div', { class: 'toggle-text' }, h('span', { class: 'toggle-title' }, title), h('span', { class: 'toggle-desc' }, desc)), control);
   const say = (desc) => (typeof desc === 'function' ? desc(roles()) : desc);
@@ -126,22 +130,13 @@ export function mount(root, ctx) {
     repaint.push(() => row.set(s.rules[r.id], { desc: say(r.desc) }));
     return row.el;
   };
-  const extraRow = (id) => {
-    const { name, toggle } = ROLE[id];
-    const row = toggleRow({
-      title: name, desc: toggle.desc, value: false,
-      onChange: (v) => { s.extras = mode.roles.optional.filter((x) => (x === id ? v : s.extras.includes(x))); save(); refresh(); },
-    });
-    repaint.push(() => row.set(extras().includes(id), { disabled: s.count < toggle.min }));
-    return row.el;
-  };
   const modeRow = () => block('模式', '換模式會重設人數和規則。', segmented({
     label: '模式',
     options: MODES.map((m) => ({ label: m.name, value: m.id })),
     value: mode.id,
     onChange: (id) => ctx.setMode(id),
   }));
-  const rules = fold('規則', MODES.length > 1 ? modeRow() : null, mode.roles.optional.map(extraRow), shownRules.map(ruleRow));
+  const rules = fold('規則', MODES.length > 1 ? modeRow() : null, shownRules.map(ruleRow));
 
   // ---------- 開始 ----------
   const reason = h('p', { class: 'start-reason', 'aria-live': 'polite' });
@@ -172,17 +167,17 @@ export function mount(root, ctx) {
   }
 
   function check() {
-    const v = validateRoles(s.count, s.wolves, extras(), mode);
+    const v = validateRoles(s.count, s.wolves, jobs(), mode);
     return v.ok ? validateNames(visible().map((n, i) => cleanName(n) || fillEmptyName(visible(), i))) : v;
   }
 
   function refresh() {
     wolfStep.set(s.wolves, 1, maxWolves(s.count));
-    deck.set(s.count, s.wolves, extras(), mode);
+    deck.set(s.count, s.wolves, jobs());
     repaint.forEach((fn) => fn());
     names.markDuplicates();
     seatMap.set({ names: visible().map((n, i) => cleanName(n) || fillEmptyName(visible(), i)), angles: s.angles });
-    rules.setCount([...extras().map((r) => ROLE[r].name), ...shownRules.filter((r) => r.summary).map((r) => r.summary(s.rules[r.id]))].join(' · '));
+    rules.setCount(shownRules.filter((r) => r.summary).map((r) => r.summary(s.rules[r.id])).join(' · '));
     const ok = check();
     startBtn.disabled = !ok.ok;
     // 狼人只比好人少一個：可以開始，但第一個好人出局就結束了，先說一聲

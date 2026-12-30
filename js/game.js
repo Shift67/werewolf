@@ -20,24 +20,24 @@ export function maxWolves(n) {
   return Math.ceil(n / 2) - 1;
 }
 
-/** 設定頁打開的角色裡，這個人數真的能用的。 */
-export function usableExtras(mode, n, on) {
-  return mode.roles.optional.filter((id) => on.includes(id) && n >= ROLE[id].toggle.min);
+/** 打開的職業裡，這個人數真的能用的。 */
+export function usableJobs(mode, n, on) {
+  return mode.roles.jobs.filter((id) => on.includes(id) && n >= (ROLE[id].min || 0));
 }
 
-/** 每種角色幾個。extras：另外打開的角色，開一個就少一個平民。 */
-export function roleCounts(n, wolves, extras = [], mode = MODES[0]) {
-  const { pack, fixed, fill } = mode.roles;
-  const singles = [...fixed, ...extras];
+/** 每種角色幾個。jobs：這局有的職業，各一個。剩下的人都是平民。 */
+export function roleCounts(n, wolves, jobs, mode = MODES[0]) {
+  const { pack, on, fill } = mode.roles;
+  const singles = jobs || on;
   return Object.fromEntries(ROLES.map((r) => [r, r === pack ? wolves
     : r === fill ? n - wolves - singles.length : Number(singles.includes(r))]));
 }
 
-export function validateRoles(n, wolves, extras = [], mode = MODES[0]) {
+export function validateRoles(n, wolves, jobs, mode = MODES[0]) {
   if (!Number.isInteger(n) || n < mode.min || n > mode.max) return { ok: false, reason: `要 ${mode.min} 到 ${mode.max} 個人` };
   if (!Number.isInteger(wolves) || wolves < 1) return { ok: false, reason: '至少要有 1 個狼人' };
   if (wolves > maxWolves(n)) return { ok: false, reason: '狼人要比好人少' };
-  if (roleCounts(n, wolves, extras, mode)[mode.roles.fill] < 0) return { ok: false, reason: '角色比人還多' };
+  if (roleCounts(n, wolves, jobs, mode)[mode.roles.fill] < 0) return { ok: false, reason: '角色比人還多' };
   return { ok: true, reason: '' };
 }
 
@@ -68,8 +68,8 @@ export function shuffle(list, randInt = cryptoRandomInt) {
 }
 
 /** 依座位順序建立玩家，身分隨機分配。out：{ by: 怎麼出局的（js/effects.js 的 OUT_TEXT）, round } */
-export function assignRoles(names, wolves, randInt = cryptoRandomInt, extras = [], mode = MODES[0]) {
-  const c = roleCounts(names.length, wolves, extras, mode);
+export function assignRoles(names, wolves, randInt = cryptoRandomInt, jobs = undefined, mode = MODES[0]) {
+  const c = roleCounts(names.length, wolves, jobs, mode);
   const roles = shuffle(ROLES.flatMap((r) => Array(c[r]).fill(r)), randInt);
   return names.map((name, i) => ({ id: i, name, role: roles[i], alive: true, out: null }));
 }

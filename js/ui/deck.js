@@ -1,55 +1,77 @@
-// 首頁的牌組：一人一張牌。狼人是紅牌，好人是白牌。點牌看那個身分在做什麼。
+// 首頁的職業牌：亮的是這局有的，暗的是沒有的，點一下切換。
+// 平民不是牌，是剩下的人自動補滿，下面用一人一格的小格子表示。
 
 import { h } from './dom.js';
-import { roleCard } from './roleart.js';
-import { ROLE, ROLES, roleCounts } from '../game.js';
+import { roleArt, roleCard } from './roleart.js';
+import { ROLE, ROLES, isWolfSide, roleCounts } from '../game.js';
 
 const GAP = 10; // 牌和牌的距離（px）
-const MIN_W = 60; // 一排放不下（每張比這個還窄）就排成兩排
-const MAX_W = [0, 116, 84]; // 排成一排、兩排時，牌最寬多少
+const MAX_W = 124; // 牌最寬多少
 
-export function createDeck() {
-  const grid = h('div', { class: 'deck', role: 'group', 'aria-label': '這一局的身分牌', style: { '--gap': `${GAP}px` } });
+/** onToggle(id)：點了一張職業牌。 */
+export function createDeck(mode, onToggle) {
+  const { pack, jobs, fill } = mode.roles;
+  let seen = jobs[0]; // 說明寫的是哪一個
+  let on = [];
+  let count = 0;
+  const locked = (r) => count < (ROLE[r].min || 0);
+
+  const cards = Object.fromEntries(jobs.map((r) => {
+    const card = roleCard(r, 'button', {
+      type: 'button',
+      onClick: () => {
+        seen = r;
+        if (locked(r)) { paint(); return; }
+        card.classList.remove('is-new');
+        void card.offsetWidth; // 連點也要每次都動一下
+        card.classList.add('is-new');
+        onToggle(r);
+      },
+    });
+    card.addEventListener('animationend', () => card.classList.remove('is-new'));
+    return [r, { card, state: h('span', { class: 'job-state', 'aria-hidden': 'true' }) }];
+  }));
+
+  const total = h('span');
+  const pips = h('div', { class: 'pips', 'aria-hidden': 'true' });
+  const sum = h('p', { class: 'pips-sum' });
   const note = h('p', { class: 'deck-note', 'aria-live': 'polite' });
-  const el = h('div', { class: 'deck-wrap' }, grid, note);
-  const piles = Object.fromEntries(ROLES.map((r) => [r, []]));
-  let picked = ROLES[0];
-
-  const cards = () => ROLES.flatMap((r) => piles[r]);
+  const el = h('div', { class: 'deck-wrap', style: { '--gap': `${GAP}px` } },
+    h('p', { class: 'deck-head' }, h('span', null, '選職業'), h('small', null, '亮的就是這局有，點一下切換')),
+    h('div', { class: 'deck', role: 'group', 'aria-label': '這局有哪些職業' }, jobs.map((r) => h('div', { class: 'job' }, cards[r].card, cards[r].state))),
+    h('p', { class: 'deck-head' }, total),
+    pips, sum, note);
 
   function paint() {
-    for (const r of ROLES) for (const b of piles[r]) b.setAttribute('aria-pressed', String(r === picked));
-    note.replaceChildren(h('b', null, ROLE[picked].name), ROLE[picked].detail);
+    for (const r of jobs) {
+      const { card, state } = cards[r];
+      const lit = on.includes(r);
+      card.setAttribute('aria-pressed', String(lit));
+      card.classList.toggle('is-locked', locked(r));
+      state.textContent = locked(r) ? `${ROLE[r].min} 人以上` : lit ? '上場' : '沒上場';
+      state.classList.toggle('is-on', lit);
+    }
+    note.replaceChildren(h('b', null, ROLE[seen].name), ROLE[seen].detail,
+      h('span', null, locked(seen) ? `${ROLE[seen].min} 人以上才能上場。` : on.includes(seen) ? '這局有他，再點一下拿掉。' : '這局沒有他，點一下加入。'));
   }
 
   function layout() {
-    const n = cards().length;
-    const w = el.clientWidth; // 量外框，不能量 grid：它的寬度是下面算出來的，會越算越大，牌要好幾格才到位
-    if (!n || !w) return;
-    const fit = (cols) => Math.floor((w - (cols - 1) * GAP) / cols);
-    const rows = fit(n) >= MIN_W ? 1 : 2;
-    const cols = Math.ceil(n / rows);
-    // 橫放的平板高度不多，兩排牌要縮小一點，底下的按鈕才不會被擠出去
-    const low = window.innerWidth > window.innerHeight ? Math.max(MIN_W, window.innerHeight * 0.105) : Infinity;
-    const cardW = Math.min(MAX_W[rows], fit(cols), low);
-    grid.style.setProperty('--card-w', `${cardW}px`);
-    grid.style.maxWidth = `${cols * (cardW + GAP)}px`; // 一排剛好放 cols 張
+    const w = el.clientWidth;
+    if (!w) return;
+    // 橫放的平板高度不多，牌要小一點，底下的按鈕才不會被擠出去
+    const low = window.innerWidth > window.innerHeight ? Math.max(60, window.innerHeight * 0.105) : Infinity;
+    el.style.setProperty('--card-w', `${Math.min(MAX_W, low, Math.floor((w - (jobs.length - 1) * GAP) / jobs.length))}px`);
   }
 
-  /** 人數或狼人數變了：只加減有變的牌，其他的不動。 */
-  function set(count, wolves, extras, mode) {
-    const want = roleCounts(count, wolves, extras, mode);
-    if (!want[picked]) picked = ROLES[0]; // 看到一半的角色被關掉了
-    let fresh = 0;
-    for (const r of ROLES) {
-      while (piles[r].length > want[r]) piles[r].pop().remove();
-      while (piles[r].length < want[r]) {
-        const b = roleCard(r, 'button', { type: 'button', class: 'is-new', style: { '--i': String(fresh++) }, onClick: () => { picked = r; paint(); } });
-        b.addEventListener('animationend', () => b.classList.remove('is-new'));
-        piles[r].push(b);
-      }
-    }
-    cards().forEach((b, i) => { if (grid.children[i] !== b) grid.insertBefore(b, grid.children[i] || null); });
+  function set(n, wolves, active) {
+    count = n;
+    on = active;
+    const c = roleCounts(n, wolves, active, mode);
+    total.textContent = `這局 ${n} 個人`;
+    pips.replaceChildren(...ROLES.flatMap((r) => Array.from({ length: c[r] }, () => h('span', {
+      class: `pip${isWolfSide(r) ? ' is-wolf' : r === fill ? ' is-fill' : ''}`,
+    }, roleArt(r)))));
+    sum.textContent = [`${ROLE[pack].name} ${wolves}`, `職業 ${active.length}`, `${ROLE[fill].name} ${c[fill]}`].join(' ＋ ');
     layout();
     paint();
   }

@@ -1,11 +1,20 @@
 // 公開版本號和更新紀錄：只寫在這裡，畫面和 CHANGELOG.md 都照這份。
 // 每次上線版本號加 0.1（v1.9 的下一版是 v1.10），最新的放最上面，每版最多 6 條。
 
-export const VERSION = '1.7';
+export const VERSION = '1.8';
 
 export const CREDIT = 'by 大鼻子哥布林';
 
 export const CHANGELOG = [
+  {
+    version: '1.8',
+    items: [
+      '首頁改成點職業牌：亮的是這局有，暗的是沒有，點一下切換',
+      '守衛、獵人搬到首頁，跟預言家、女巫放在一起',
+      '預言家和女巫也可以關掉，預設是開的',
+      '平民自動補滿剩下的人，用小格子一眼看完整局',
+    ],
+  },
   {
     version: '1.7',
     items: [

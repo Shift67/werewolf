@@ -340,21 +340,30 @@ const TESTS = {
 
   async home(browser) {
     const p = await open(browser);
-    const cards = () => p.$$eval('.deck .card-name', (x) => x.map((e) => e.textContent).join(''));
+    const cards = async () => { // 小格子：狼人幾格、職業是哪些、平民幾格
+      const x = await p.evaluate(() => ({ wolf: document.querySelectorAll('.pip.is-wolf').length, fill: document.querySelectorAll('.pip.is-fill').length, all: document.querySelectorAll('.pip').length, lit: [...document.querySelectorAll('.deck .card[aria-pressed="true"]')].map((e) => e.textContent) }));
+      assert.equal(x.all, x.wolf + x.lit.length + x.fill); return `狼${x.wolf} ${x.lit.join('')} 民${x.fill}`;
+    };
+    const tapCard = (name) => p.press(`.deck .card:has-text("${name}")`);
     const set = () => p.evaluate(() => JSON.parse(localStorage.getItem('werewolf.settings')));
-    assert.equal(await cards(), '狼人預言家女巫平民平民平民');
+    assert.equal(await cards(), '狼1 預言家女巫 民3');
     const [minus, plus, less, more] = ['人數減一', '人數加一', '狼人數減一', '狼人數加一'].map((x) => `[aria-label="${x}"]`);
-    assert.ok(await p.isDisabled(less)); await p.press(more); assert.equal(await cards(), '狼人狼人預言家女巫平民平民'); assert.ok(await p.isDisabled(more), '狼人要比好人少');
+    assert.ok(await p.isDisabled(less)); await p.press(more); assert.equal(await cards(), '狼2 預言家女巫 民2'); assert.ok(await p.isDisabled(more), '狼人要比好人少');
     for (let i = 0; i < 6; i++) await p.press(plus); // 多按兩下，最多 10 人
-    assert.equal((await cards()).length, 4 + 3 + 2 + 12); assert.ok(await p.isDisabled(plus)); assert.equal(await p.locator('.name-row').count(), 10);
+    assert.equal(await cards(), '狼2 預言家女巫 民6'); assert.ok(await p.isDisabled(plus)); assert.equal(await p.locator('.name-row').count(), 10);
     for (let i = 0; i < 8; i++) await p.press(minus);
-    assert.equal(await cards(), '狼人預言家女巫平民'); assert.ok(await p.isDisabled(minus)); assert.ok((await set()).rules.safeFirst, '4 人預設第一晚不殺人');
+    assert.equal(await cards(), '狼1 預言家女巫 民1'); assert.ok(await p.isDisabled(minus)); assert.ok((await set()).rules.safeFirst, '4 人預設第一晚不殺人');
     // 狼人只比好人少一個：可以開始，但會先說一聲
     await p.press(plus); assert.equal(await p.textContent('.start-reason'), ''); await p.press(more);
     assert.ok((await p.textContent('.start-reason')).includes('第一個好人出局就結束')); assert.ok(await p.isEnabled('.start-bar .btn'));
     await p.press(minus); assert.equal(await p.textContent('.start-reason'), '');
-    // 點牌看說明
-    for (const [i, t] of [[0, '狼人'], [1, '預言家'], [2, '女巫'], [3, '平民']]) { await p.press(`.deck .card >> nth=${i}`); assert.equal(await p.textContent('.deck-note b'), t); }
+    // 點職業牌：亮暗切換、說明跟著換；人不夠的不能開，加人以後就可以；重新整理還記得
+    await tapCard('守衛'); assert.equal(await cards(), '狼1 預言家女巫 民1'); assert.ok(/6 人以上才能上場/.test(await p.textContent('.deck-note')));
+    await tapCard('預言家'); assert.equal(await cards(), '狼1 女巫 民2'); assert.equal(await p.textContent('.deck-note b'), '預言家'); await tapCard('女巫'); assert.equal(await cards(), '狼1  民3'); assert.ok(await p.isEnabled('.start-bar .btn'));
+    await p.press(plus); await p.press(plus); await tapCard('守衛'); await tapCard('獵人'); assert.equal(await cards(), '狼1 守衛獵人 民3'); assert.deepEqual((await set()).jobs, ['guard', 'hunter']);
+    await p.reload(); await p.waitForSelector('.pip'); assert.equal(await cards(), '狼1 守衛獵人 民3');
+    await p.press(minus); assert.equal(await cards(), '狼1  民4'); await p.press(plus); assert.equal(await cards(), '狼1 守衛獵人 民3');
+    for (const x of ['預言家', '女巫', '守衛', '獵人']) await tapCard(x); await p.press(minus); await p.press(minus); assert.equal(await cards(), '狼1 預言家女巫 民1');
     // 名字：重複不能開始，空的會補回來，拖把手換順序
     await p.locator('.name-input').nth(0).fill('阿華'); await p.locator('.name-input').nth(1).fill('阿華');
     assert.ok(await p.isDisabled('.start-bar .btn')); assert.ok((await p.textContent('.start-reason')).includes('重複'));

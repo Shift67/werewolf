@@ -55,7 +55,7 @@ const X = 'WSTWGHVVVV'; // 有守衛和獵人的一局
 const now = (s, phase = null, outAct = null) => {
   const { potions: _p, night: _n, ...g } = s.game;
   const players = g.players.map((p) => (p.out?.by === 'wolf' ? { ...p, out: { ...p.out, by: 'kill' } } : p));
-  return { ...s, game: { ...g, players, used: [], extras: ['guard', 'hunter'], outLog: g.outLog || (outAct?.done ? [{ round: 1, after: outAct.from, id: outAct.id, target: outAct.target }] : []), outAct, night: { phase, accepting: true, acts: [] } } };
+  return { ...s, game: { ...g, players, used: [], jobs: ['seer', 'witch', 'guard', 'hunter'], outLog: g.outLog || (outAct?.done ? [{ round: 1, after: outAct.from, id: outAct.id, target: outAct.target }] : []), outAct, night: { phase, accepting: true, acts: [] } } };
 };
 const dealing = (index, roles = R) => save(roles, 'DEALING', { dealing: { index, seen: [...roles].map((_, i) => i < index) } });
 const look = (i, roles) => [dealing(i, roles), async (p) => {
@@ -125,9 +125,11 @@ const SCENES = {
   'win-good': over('good', [[0, 'both'], [5, 'vote'], [8, 'wolf', 2]]),
   ended: over('ended', [[0, 'both']], 1),
   // 守衛和獵人
-  extras: [null, open, { count: 10, extras: ['guard', 'hunter'] }],
-  'extras-off': [null, open, { count: 5, wolves: 1, extras: ['guard', 'hunter'] }],
-  'howto-extras': [null, async (p) => { await p.click('.btn-ghost'); await sleep(400); }, { count: 8, extras: ['guard', 'hunter'] }],
+  extras: [null, open, { count: 10, jobs: ['seer', 'witch', 'guard', 'hunter'] }],
+  'jobs-none': [null, () => {}, { count: 8, wolves: 2, jobs: [] }],
+  'jobs-10': [null, () => {}, { count: 10, wolves: 4, jobs: ['witch', 'guard'] }],
+  'extras-off': [null, open, { count: 5, wolves: 1, jobs: ['seer', 'witch', 'guard', 'hunter'] }],
+  'howto-extras': [null, async (p) => { await p.click('.btn-ghost'); await sleep(400); }, { count: 8, jobs: ['seer', 'witch', 'guard', 'hunter'] }],
   'note-guard': look(4, X),
   'note-hunter': look(5, X),
   guard: [now(save(X, 'NIGHT', { round: 2, log: [{ round: 1, acts: [{ role: 'guard', type: 'guard', target: 8 }] }] }), 'guard'), (p) => wake(p, '守衛')],

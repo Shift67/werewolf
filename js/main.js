@@ -3,7 +3,7 @@
 import { createStore, IN_GAME } from './state.js';
 import { loadSettings, sanitizeSettings, saveSettings } from './settings.js';
 import { remove } from './storage.js';
-import { ROLE, cleanName, usableExtras } from './game.js';
+import { ROLE, cleanName, usableJobs } from './game.js';
 import { modeOf } from './modes.js';
 import { initAudio, wakeAudio, warmTap, playSound, setInterruptHandler, setSoundMuted, getContext } from './audio.js';
 import { loadVoice, unlockVoice, stopVoice, setMuted } from './voice.js';
@@ -127,7 +127,7 @@ const ctx = {
       names: settings.names.slice(0, settings.count).map(cleanName),
       wolves: settings.wolves,
       mode: settings.mode,
-      extras: usableExtras(modeOf(settings.mode), settings.count, settings.extras),
+      jobs: usableJobs(modeOf(settings.mode), settings.count, settings.jobs),
       rules: { ...settings.rules },
       angles: settings.angles,
     });

@@ -98,11 +98,11 @@ class Robot {
     this.cdp = await this.ctx.newCDPSession(this.page);
     const n = 4 + rnd.int(7);
     this.names = Array.from({ length: n }, (_, i) => rnd.pick(['', '小', '大', '阿']) + '明華美雄凱芳志春佩安'[i] + (rnd.chance(0.12) ? '名字很長很長的人' : ''));
-    // EXTRAS=guard,hunter 指定要開哪些角色（空的就是都不開）；不給就隨機
-    const want = process.env.EXTRAS == null ? ['guard', 'hunter'].filter(() => rnd.chance(0.6)) : process.env.EXTRAS.split(',').filter(Boolean);
-    this.extras = n >= 6 ? want : []; // 人不夠就算打開了也沒有
+    // JOBS=seer,witch,guard 指定要開哪些職業（空的就是都不開）；不給就隨機
+    const want = process.env.JOBS == null ? ['seer', 'witch', 'guard', 'hunter'].filter(() => rnd.chance(0.65)) : process.env.JOBS.split(',').filter(Boolean);
+    this.jobs = want.filter((r) => n >= 6 || !['guard', 'hunter'].includes(r)); // 人不夠就算打開了也沒有
     this.set = {
-      extras: want,
+      jobs: want,
       count: n,
       names: this.names,
       wolves: 1 + rnd.int(Math.ceil(n / 2) - 1),
@@ -358,7 +358,7 @@ class Robot {
       }
     }
     const count = (r) => this.roles.filter((x) => x === r).length;
-    this.check(count('wolf') === this.set.wolves && count('seer') === 1 && count('witch') === 1 && ['guard', 'hunter'].every((r) => count(r) === (this.extras.includes(r) ? 1 : 0)) && this.roles.length === n, `身分數量不對：${this.roles}`);
+    this.check(count('wolf') === this.set.wolves && ['seer', 'witch', 'guard', 'hunter'].every((r) => count(r) === (this.jobs.includes(r) ? 1 : 0)) && this.roles.length === n, `身分數量不對：${this.roles}`);
     for (;;) {
       const ui = await this.until((x) => x.screen === 'dealing' && x.center.length && this.btn(x, '開始天黑'), '天黑前');
       if (!ui || await this.mess(ui, 'ready')) continue;
@@ -373,7 +373,7 @@ class Robot {
 
   async nightTime() {
     const { rules } = this.set;
-    const want = [...(this.extras.includes('guard') ? ['guard'] : []), 'wolf', 'witch', 'seer'].filter((r) => !rules.reveal || this.living(r));
+    const want = ['guard', 'wolf', 'witch', 'seer'].filter((r) => r === 'wolf' || this.jobs.includes(r)).filter((r) => !rules.reveal || this.living(r));
     this.trail.push(`第 ${this.round} 晚 ${want}`);
     let turn = 0;
     for (;;) {
@@ -700,10 +700,10 @@ class Robot {
       if (s.night) {
         const safe = this.set.rules.safeFirst && s.night === 1;
         return [`第 ${s.night} 晚${s.fresh.length ? `${s.fresh.map(n).join('、')}出局` : '平安夜'}`,
-          ...(this.extras.includes('guard') ? [`守衛${!s.guarding ? '已出局' : safe ? '不能守人' : s.guard == null ? '沒有守人' : `守了 ${n(s.guard)}`}`] : []),
+          ...(this.jobs.includes('guard') ? [`守衛${!s.guarding ? '已出局' : safe ? '不能守人' : s.guard == null ? '沒有守人' : `守了 ${n(s.guard)}`}`] : []),
           `狼人${safe ? '第一晚不殺人' : s.wolf == null ? '空刀' : `選了 ${n(s.wolf)}`}`,
-          `女巫${!s.witch ? '已出局' : safe ? '不能用藥' : s.saved ? `救了 ${n(s.wolf)}` : s.poison != null ? `毒了 ${n(s.poison)}` : '沒有用藥'}`,
-          `預言家${!s.seer ? '已出局' : s.seen == null ? '沒有查驗' : `查 ${n(s.seen)}，是${this.roles[s.seen] === 'wolf' ? '狼人' : '好人'}`}`];
+          ...(!this.jobs.includes('witch') ? [] : [`女巫${!s.witch ? '已出局' : safe ? '不能用藥' : s.saved ? `救了 ${n(s.wolf)}` : s.poison != null ? `毒了 ${n(s.poison)}` : '沒有用藥'}`]),
+          ...(!this.jobs.includes('seer') ? [] : [`預言家${!s.seer ? '已出局' : s.seen == null ? '沒有查驗' : `查 ${n(s.seen)}，是${this.roles[s.seen] === 'wolf' ? '狼人' : '好人'}`}`])];
       }
       if (s.gun) return [`第 ${s.day} 天獵人${s.target == null ? '沒有開槍' : `${n(s.target)}出局`}`, `${n(s.id)}${s.target == null ? '沒有帶走人' : `帶走 ${n(s.target)}`}`];
       const got = [...new Set(s.cast)].map((t) => [t, s.order.filter((_, i) => s.cast[i] === t)]).sort((a, b) => (a[0] == null) - (b[0] == null) || b[1].length - a[1].length || a[0] - b[0]);

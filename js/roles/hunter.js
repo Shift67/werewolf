@@ -16,7 +16,7 @@ export default {
     skip: '獵人沒有開槍。',
   },
   notes: { day: ['獵人公布出局後才開槍，限時 20 秒，時間到就是不開。被帶走的人沒有遺言。'] },
-  toggle: { min: 6, desc: '被狼人殺或被投票出局時，可以帶走一個人。6 人以上才能開，會少一個平民。' },
+  min: 6,
 
   onOut: {
     when: (out) => out.by === 'kill' || out.by === 'vote',

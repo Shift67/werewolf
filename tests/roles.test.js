@@ -18,7 +18,7 @@ const { ROLE } = G;
 function night(roles, rules = {}) {
   const want = [...roles].map((c) => CODE[c]);
   const s = createStore({ persist: false });
-  s.actions.startGame({ names: want.map((_, i) => `p${i}`), wolves: want.filter((r) => r === 'wolf').length, extras: ['guard', 'hunter'].filter((r) => want.includes(r)), rules });
+  s.actions.startGame({ names: want.map((_, i) => `p${i}`), wolves: want.filter((r) => r === 'wolf').length, jobs: ['seer', 'witch', 'guard', 'hunter'].filter((r) => want.includes(r)), rules });
   s.get().game.players.forEach((p, i) => { p.role = want[i]; });
   want.forEach(() => { s.actions.markSeen(); s.actions.passToNext(); });
   s.actions.startNight();
@@ -60,7 +60,7 @@ t('每個角色檔案都寫完整：說明 11 個字、有圖、有台詞', () =
     if (r.night) assert.ok(r.lines.open && r.lines.close && r.night.seconds.fast >= 8 && r.night.seconds.normal >= r.night.seconds.fast && r.night.options && r.night.view && r.night.story, r.id);
     if (r.onOut) assert.ok(r.lines.act && r.onOut.seconds > 0, r.id);
   }
-  for (const m of MODES) for (const id of [m.roles.pack, ...m.roles.fixed, ...m.roles.optional, m.roles.fill]) assert.ok(ROLE[id], id);
+  for (const m of MODES) for (const id of [m.roles.pack, ...m.roles.jobs, ...m.roles.on, m.roles.fill]) assert.ok(ROLE[id], id);
 });
 t('結算：殺、救、守、毒的每一種組合', () => {
   const a = (...types) => types.map((type) => ({ role: 'x', type, target: 3 }));
@@ -72,21 +72,36 @@ t('結算：殺、救、守、毒的每一種組合', () => {
   for (const k of ['kill', 'poison', 'both', 'vote', 'shot']) assert.ok(OUT_TEXT[k](1));
 });
 
-t('守衛和獵人預設關，6 人以上才能開，開一個少一個平民', () => {
-  assert.deepEqual(defaultSettings().extras, []);
-  const m = MODES[0];
-  assert.deepEqual(G.usableExtras(m, 5, ['guard', 'hunter']), []); assert.deepEqual(G.usableExtras(m, 6, ['hunter', 'guard']), ['guard', 'hunter']);
-  for (let c = 6; c <= 10; c++) {
+t('職業：預言家和女巫預設開，守衛和獵人預設關、6 人以上才能開；沒開的位置都是平民', () => {
+  assert.deepEqual(defaultSettings().jobs, ['seer', 'witch']);
+  const m = MODES[0]; const ALL = ['seer', 'witch', 'guard', 'hunter'];
+  assert.deepEqual(G.usableJobs(m, 5, ALL), ['seer', 'witch']); assert.deepEqual(G.usableJobs(m, 6, ['hunter', 'guard']), ['guard', 'hunter']); assert.deepEqual(G.usableJobs(m, 4, []), []);
+  for (let c = 4; c <= 10; c++) {
     for (let w = 1; w <= G.maxWolves(c); w++) {
-      const base = G.roleCounts(c, w).villager;
-      for (const ex of [['guard'], ['hunter'], ['guard', 'hunter']]) {
-        const k = G.roleCounts(c, w, ex);
-        assert.equal(k.villager, base - ex.length); assert.equal(Object.values(k).reduce((x, y) => x + y), c); assert.ok(G.validateRoles(c, w, ex).ok);
-        assert.deepEqual(G.assignRoles(Array(c).fill('x'), w, undefined, ex).map((p) => p.role).sort(), G.ROLES.flatMap((r) => Array(k[r]).fill(r)).sort());
+      for (let bits = 0; bits < 16; bits++) {
+        const jobs = G.usableJobs(m, c, ALL.filter((_, i) => bits & (1 << i)));
+        const k = G.roleCounts(c, w, jobs);
+        assert.ok(G.validateRoles(c, w, jobs).ok, `${c} 人 ${w} 狼 ${jobs}`);
+        assert.equal(k.villager, c - w - jobs.length); assert.ok(k.villager >= 0);
+        assert.deepEqual(G.assignRoles(Array(c).fill('x'), w, undefined, jobs).map((p) => p.role).sort(), G.ROLES.flatMap((r) => Array(k[r]).fill(r)).sort());
       }
     }
   }
-  assert.deepEqual(sanitizeSettings({ extras: ['guard', 'x', 5] }).extras, ['guard']); assert.deepEqual(sanitizeSettings({ extras: 'x' }).extras, []);
+});
+t('職業：舊設定換過來，預言家和女巫是開的；關掉以後記得住', () => {
+  const jobs = (raw) => sanitizeSettings(raw).jobs;
+  assert.deepEqual(jobs({}), ['seer', 'witch']); assert.deepEqual(jobs({ extras: ['guard', 'x', 5] }), ['seer', 'witch', 'guard']); assert.deepEqual(jobs({ extras: 'x' }), ['seer', 'witch']);
+  assert.deepEqual(jobs({ jobs: [] }), []); assert.deepEqual(jobs({ jobs: ['hunter', 'seer', 'x'] }), ['seer', 'hunter']); assert.deepEqual(jobs({ jobs: 'x' }), ['seer', 'witch']);
+});
+t('沒有預言家、女巫，或一個職業都沒有，也能玩完一局', () => {
+  let s = night('WVVV'); assert.deepEqual(G.nightPhases(s.get().game), ['wolf']); assert.deepEqual(run(s, [kill(1)]).dawn.dead, [1]); s.actions.afterDawn(); toVote(s); vote(s, () => 0); s.actions.afterVerdict();
+  assert.equal(s.get().game.result.winner, 'good'); s.actions.replay(); assert.deepEqual(s.get().game.jobs, []); assert.deepEqual(G.rolesIn(s.get().game.players), ['wolf', 'villager']);
+  s = night('WSVVV'); assert.deepEqual(G.nightPhases(s.get().game), ['wolf', 'seer']); s = night('WTVVV'); assert.deepEqual(G.nightPhases(s.get().game), ['wolf', 'witch']);
+  assert.deepEqual(G.nightStory(s.get().game, { round: 1, acts: [] }).map((x) => x[0]), ['狼人', '女巫']);
+});
+t('v1.7 玩到一半的存檔：再來一局還是同樣的職業', () => {
+  const s = night('WSTGVVV'); const old = JSON.parse(JSON.stringify(s.get())); delete old.game.jobs; old.game.extras = ['guard'];
+  const { game } = sanitizeState(old); assert.deepEqual(game.jobs, ['seer', 'witch', 'guard']); assert.ok(!('extras' in game));
 });
 t('守衛：守到就沒事；守和救同一個人會出局；擋不住毒', () => {
   assert.deepEqual(run(night('WSTGVVV'), [guard(4), kill(4)]).dawn.dead, []);
@@ -198,6 +213,6 @@ t('守衛和獵人的局再來一局，還是有守衛和獵人', () => {
 t('v1.4 的存檔接著玩：用過的藥、選的人、出局原因都對', () => {
   const old = { v: 1, screen: 'NIGHT', game: { id: 1, players: ['wolf', 'seer', 'witch', 'villager', 'villager', 'villager', 'villager'].map((role, id) => ({ id, name: `p${id}`, role, alive: id !== 6, out: id === 6 ? { by: 'wolf', round: 1 } : null })), wolves: 1, rules: { reveal: false, safeFirst: false, speed: 'fast', talk: 60 }, dealing: { index: 7, seen: Array(7).fill(true) }, round: 2, potions: { save: false, poison: true }, night: { phase: 'witch', accepting: true, wolfTarget: 3, saved: true, poison: null, checked: null }, firstDeathDone: true, log: [{ round: 1, wolfTarget: 6, saved: false, poison: null, checked: 0 }] } };
   const { screen, game } = sanitizeState(old); assert.equal(screen, 'NIGHT'); assert.deepEqual(game.used, ['witch:save']); assert.deepEqual(resolveNight(game.night.acts), []);
-  assert.equal(game.players[6].out.by, 'kill'); assert.deepEqual(G.nightStory(game, game.log[0]).map((x) => x[1]), ['選了 7 號', '沒有用藥', '查 1 號，是狼人']); assert.deepEqual([game.mode, game.extras, game.outLog], ['basic', [], []]);
+  assert.equal(game.players[6].out.by, 'kill'); assert.deepEqual(G.nightStory(game, game.log[0]).map((x) => x[1]), ['選了 7 號', '沒有用藥', '查 1 號，是狼人']); assert.deepEqual([game.mode, game.jobs, game.outLog], ['basic', ['seer', 'witch'], []]);
 });
 console.log(`${n} 項全部通過`);

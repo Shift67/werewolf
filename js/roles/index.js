@@ -8,7 +8,7 @@
 //   lines   主持人的台詞：open 睜眼、open_safe 第一晚不殺人時的睜眼、close 閉眼、is 公開身分、
 //           act 出局時行動、skip 出局時不行動
 //   notes   玩法說明裡的提醒 { night: [], day: [] }；safeNote 是「第一晚不殺人」說明裡的那一小句
-//   toggle  設定頁有自己的開關 { min: 幾人以上才能開, desc: 說明 }。沒寫就是每局都有
+//   min     幾人以上才能開。沒寫就是都可以
 //   night   晚上的行動：
 //     order      第幾個睜眼，數字小的先
 //     seconds    睜眼幾秒 { normal, fast }，不要低於 8

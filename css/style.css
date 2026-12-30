@@ -590,52 +590,118 @@ html[data-muted] .mute-tag {
   to { opacity: 1; transform: none; }
 }
 
-/* 牌組：一人一張 */
+/* 職業牌：亮的是這局有的，暗的是沒有的 */
+.deck-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  color: #FFFFFF;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.deck-head small {
+  color: var(--night-muted);
+  font-size: 16px;
+  font-weight: 400;
+}
+
 .deck {
   display: flex;
-  flex-wrap: wrap;
   justify-content: center;
   gap: var(--gap);
-  margin: 0 auto;
+  margin: 0 auto 18px;
 }
 
 .deck .card {
   cursor: pointer;
-  transition: var(--press);
 }
 
 .deck .card:active {
   transform: scale(0.94);
 }
 
-/* 點到的那一種身分：牌往上抬，底下畫一條白線 */
-.deck .card[aria-pressed="true"] {
-  transform: translateY(-5px);
+.deck .card[aria-pressed="false"] {
+  --pop: #6E6E6E;
+  background: #161616;
+  box-shadow: inset 0 0 0 1.5px #4A4A4A;
+  color: #9A9A9A;
 }
 
-.deck .card[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  left: 22%;
-  right: 22%;
-  bottom: -9px;
-  height: 3px;
-  border-radius: 2px;
-  background: #FFFFFF;
+.deck .card.is-locked {
+  opacity: 0.55;
 }
 
 .deck .card.is-new {
-  animation: deal 320ms var(--settle) calc(var(--i, 0) * 45ms) both;
+  animation: job-pop 240ms var(--settle) both;
 }
 
-@keyframes deal {
-  from { opacity: 0; transform: translateY(-26px) rotate(7deg) scale(0.9); }
-  to { opacity: 1; }
+@keyframes job-pop {
+  from { opacity: 0.4; transform: scale(0.86); }
+  to { opacity: 1; transform: none; }
+}
+
+.job-state {
+  display: block;
+  margin-top: 6px;
+  color: var(--night-muted);
+  font-size: 15px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.job-state.is-on {
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+/* 一人一格：紅是狼人、白是職業、空心是平民 */
+.pips {
+  display: flex;
+  gap: 6px;
+}
+
+.pip {
+  --pop: var(--accent);
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.pip .role-art {
+  width: 25px;
+}
+
+.pip.is-wolf {
+  --pop: #FFFFFF;
+  background: var(--wolf);
+  color: #FFFFFF;
+}
+
+.pip.is-fill {
+  --pop: #C8C8C8;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #7A7A7A;
+  color: #C8C8C8;
+}
+
+.pips-sum {
+  margin-top: 8px;
+  color: var(--night-text);
+  font-size: 16px;
+  text-align: center;
 }
 
 .deck-note {
-  min-height: 5.1em;
-  margin: 22px auto 14px;
+  min-height: 6.7em;
+  margin: 14px auto;
   color: var(--night-text);
   font-size: 16px;
   line-height: 1.6;
@@ -645,6 +711,11 @@ html[data-muted] .mute-tag {
   display: block;
   color: #FFFFFF;
   font-size: 18px;
+}
+
+.deck-note span {
+  display: block;
+  color: var(--night-muted);
 }
 
 .home-night .btn {
@@ -2843,7 +2914,15 @@ html[data-muted] .mute-tag {
 
   .count { padding: 6px 8px 8px; }
 
-  .deck-note { min-height: 4.8em; margin: 18px auto 8px; }
+  .deck { margin-bottom: 10px; }
+
+  .deck-head { margin-bottom: 8px; }
+
+  .pip { height: 38px; }
+
+  .pips-sum { margin-top: 5px; }
+
+  .deck-note { min-height: 6.5em; margin: 8px auto 6px; font-size: 15px; line-height: 1.5; }
 
   .home-night .btn { min-height: 54px; }
 

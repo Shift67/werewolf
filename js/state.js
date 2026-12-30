@@ -15,7 +15,7 @@ import { load, save } from './storage.js';
 import { MODES, modeOf } from './modes.js';
 import { cleanRules } from './rules.js';
 import { resolveNight } from './effects.js';
-import { upgradeGame } from './old-saves.js';
+import { savedJobs, upgradeGame } from './old-saves.js';
 import { SEAT_GAP_DEG } from './config.js';
 
 export const SCREENS = ['SETUP', 'DEALING', 'NIGHT', 'DAWN', 'OUTACT', 'WORDS', 'SPEAK', 'VOTING', 'TIEBREAK', 'VERDICT', 'RESULT'];
@@ -70,8 +70,9 @@ export function sanitizeState(raw) {
       && (raw.screen !== 'RESULT' || g.result);
     // 舊版存檔沒有的欄位補成空的
     const list = (a) => (Array.isArray(a) ? a : []);
+    const { extras: _old, ...now } = g;
     return ok ? { v: 1, screen: raw.screen, game: {
-      ...g, mode: modeOf(g.mode).id, extras: list(g.extras), angles: G.validAngles(g.angles, n), log: list(g.log), dayLog: list(g.dayLog), outLog: list(g.outLog), paces: Object.fromEntries(G.ROLES.map((r) => [r, list(g.paces?.[r]).filter(Number.isFinite)]).filter(([, a]) => a.length)),
+      ...now, mode: modeOf(g.mode).id, jobs: savedJobs(g, modeOf(g.mode)), angles: G.validAngles(g.angles, n), log: list(g.log), dayLog: list(g.dayLog), outLog: list(g.outLog), paces: Object.fromEntries(G.ROLES.map((r) => [r, list(g.paces?.[r]).filter(Number.isFinite)]).filter(([, a]) => a.length)),
     } } : initialState();
   } catch {
     return initialState();
@@ -135,15 +136,15 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
     else go('SPEAK', beginSpeak);
   }
 
-  function newGame({ names, wolves, rules, angles, mode = MODES[0].id, extras = [] }) {
+  function newGame({ names, wolves, rules, angles, mode = MODES[0].id, jobs = modeOf(mode).roles.on }) {
     const m = modeOf(mode);
-    const players = G.assignRoles(names, wolves, randInt, extras, m);
+    const players = G.assignRoles(names, wolves, randInt, jobs, m);
     return {
       id: Date.now(),
       players,
       mode: m.id,
       wolves,
-      extras,
+      jobs,
       rules: cleanRules(m, rules, (r) => r.off),
       angles: G.validAngles(angles, players.length),
       dealing: { index: 0, seen: players.map(() => false) },
@@ -179,7 +180,7 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
   const actions = {
     // ---- 設定 → 發身分 ----
     startGame(opts) {
-      const v = G.validateRoles(opts.names.length, opts.wolves, opts.extras, modeOf(opts.mode));
+      const v = G.validateRoles(opts.names.length, opts.wolves, opts.jobs, modeOf(opts.mode));
       if (!v.ok) throw new Error(v.reason);
       go('DEALING', (g, next) => { next.game = newGame(opts); });
     },
@@ -187,7 +188,7 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
     /** 同一批人再來一局：名字、人數、規則沿用，重新分配身分。 */
     replay() {
       const g = need('RESULT');
-      const opts = { names: g.players.map((p) => p.name), wolves: g.wolves, rules: g.rules, angles: g.angles, mode: g.mode, extras: g.extras };
+      const opts = { names: g.players.map((p) => p.name), wolves: g.wolves, rules: g.rules, angles: g.angles, mode: g.mode, jobs: g.jobs };
       go('DEALING', (_, next) => { next.game = newGame(opts); });
     },
 

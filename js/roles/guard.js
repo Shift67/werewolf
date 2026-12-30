@@ -25,7 +25,7 @@ export default {
   },
   notes: { night: ['守衛不選人就是不守。同一個人被守又被女巫救，還是會出局。'] },
   safeNote: '守衛不能守人',
-  toggle: { min: 6, desc: '每晚守一個人，不讓狼人殺。6 人以上才能開，會少一個平民。' },
+  min: 6,
 
   night: {
     order: 10,
