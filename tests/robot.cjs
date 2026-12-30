@@ -132,6 +132,9 @@ class Robot {
   /** 連點的話一次送出去，電腦再忙也是很快的連點。 */
   tap(p, times = 1) { return Promise.all(Array.from({ length: times }, () => [this.touch('touchStart', p.x, p.y), this.touch('touchEnd')]).flat()); }
 
+  /** 點下去會跳出視窗的話，等 0.3 秒的保護過去再點裡面的東西（快轉後只剩 15 毫秒）。 */
+  async tapOpen(p) { await this.tap(p); await sleep(300 / K + 25); }
+
   /** 看一眼畫面，順便檢查一定要成立的事。 */
   async look() {
     const ui = await this.page.evaluate(look);
@@ -247,7 +250,7 @@ class Robot {
     // 其他都從選單進去
     const menu = this.btn(ui, '選單');
     if (!menu) return false;
-    await this.tap(menu);
+    await this.tapOpen(menu);
     const m = await this.look();
     if (m.over !== 'menu') return true; // 剛好換畫面，沒開成
     const want = { menu: '關閉選單', howto: /^玩法說明/, pause: /^暫停/, peek: /^忘記身分/, mute: /主持人/ }[what];
@@ -255,10 +258,10 @@ class Robot {
     if (what === 'peek' && !item) { this.check(ui.screen === 'dealing', '選單裡沒有「忘記身分」'); await this.tap(this.btn(m, '關閉選單')); return true; }
     this.check(item, `選單裡找不到 ${want}`);
     this.check(!(what === 'peek' && ui.screen === 'dealing' && this.seen < this.names.length), '還有人沒看過身分，卻可以用「忘記身分」');
-    await this.tap(item);
+    await this.tapOpen(item);
     if (what === 'pause') { const p = await this.look(); this.check(p.over === 'pause', '沒有暫停'); await this.tap({ x: 100, y: 100 }); }
     if (what === 'howto') { const p = await this.look(); this.check(p.over === 'howto', '玩法說明沒打開'); await this.tap(p.btns[p.btns.length - 1]); }
-    if (what === 'mute') { this.muted = !this.muted; if (this.muted) { await this.tap(this.btn(await this.look(), '選單')); const m2 = await this.look(); const on = this.btn(m2, /打開主持人/); if (on) { await this.tap(on); this.muted = false; } } }
+    if (what === 'mute') { this.muted = !this.muted; if (this.muted) { await this.tapOpen(this.btn(await this.look(), '選單')); const m2 = await this.look(); const on = this.btn(m2, /打開主持人/); if (on) { await this.tap(on); this.muted = false; } } }
     if (what === 'peek') await this.peek();
     const end = await this.look();
     this.check(!end.over, `${what} 關不掉`);

@@ -73,10 +73,14 @@ async function open(browser, { size = 'pad', sec = null, game = null, settings =
     if (hold) await sleep(hold);
     return () => at('touchEnd');
   };
+  /** 同一個地方很快連點 n 下，不等網頁反應。 */
+  p.taps = (q, n) => Promise.all(Array.from({ length: n }, () => [cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: q[0], y: q[1] }] }), cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })]).flat());
   p.mid = async (sel) => { const b = await p.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   p.press = async (sel) => (await p.finger([await p.mid(sel)]))();
   return p;
 }
+/** 打開選單、選一項。視窗剛跳出來的 0.3 秒不收點擊，人的手沒那麼快，測試要等一下。 */
+const pickMenu = async (p, item) => { await p.click('.menu-btn'); await sleep(350); await p.click(item); };
 /** 把一個檔案改壞，看遊戲救不救得回來。 */
 const broken = (file, find, to) => (p) => p.route(`**/${file}`, async (r) => {
   const src = await (await r.fetch()).text(); assert.ok(src.includes(find), `${file} 找不到要改壞的那一行`);
@@ -201,8 +205,8 @@ const TESTS = {
     const left = (t) => p.waitForFunction((x) => document.querySelector('.speak-time').textContent === x, t, { timeout: 15000 });
     await left('4 秒');
     // 看身分的時候不算時間
-    await p.click('.menu-btn'); await p.click('text=忘記身分'); const before = await p.textContent('.speak-time');
-    await p.press('.peek .vote-btn >> nth=2'); await sleep(650); await p.press('.peek .btn-light');
+    await pickMenu(p, 'text=忘記身分'); const before = await p.textContent('.speak-time');
+    await sleep(350); await p.press('.peek .vote-btn >> nth=2'); await sleep(650); await p.press('.peek .btn-light');
     assert.equal(await p.locator('.peek .is-hidden').count(), 1); assert.equal(await p.textContent('.note-to'), '3 號小美');
     const up = await p.finger([await p.mid('.peek .note')], 800);
     assert.equal(await p.textContent('.peek .note.open .note-word'), '女巫'); await up();
@@ -213,7 +217,7 @@ const TESTS = {
     await p.waitForFunction(() => document.querySelector('.caption').textContent === '時間到。');
     assert.equal((await stored(p)).game.speak.pos, 0, '時間到不會自動換人');
     // 切到背景：看身分整個收掉
-    await p.click('.menu-btn'); await p.click('text=忘記身分');
+    await pickMenu(p, 'text=忘記身分');
     await p.evaluate(() => { window.__hide(true); window.__hide(false); });
     assert.equal(await p.locator('.peek').count(), 0);
     // 用手指拖動座位：號碼不變、不能拖過隔壁
@@ -224,7 +228,7 @@ const TESTS = {
     const b = (await stored(p)).game; assert.equal(b.angles[0], b.angles[5] + 12, '拖過隔壁了'); assert.equal(b.speak.pos, 0);
     assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('werewolf.settings')).angles), b.angles, '調過的座位要記得，回設定再開一局才不用重排');
     await sleep(650); await p.press('.actions .btn'); assert.equal((await stored(p)).game.speak.pos, 1);
-    await p.click('.menu-btn'); await p.click('text=結束這局'); await sleep(400); await p.click('.dialog .btn-primary');
+    await pickMenu(p, 'text=結束這局'); await sleep(400); await p.click('.dialog .btn-primary');
     const story = await p.textContent('.story'); assert.ok(story.includes('救了 4 號') && story.includes('查 1 號，是狼人'));
     assert.deepEqual(p.errors, []);
     return '發言計時、忘記身分、拖動座位、結束這局、每晚紀錄';
@@ -269,7 +273,7 @@ const TESTS = {
       },
       async 靜音() { // 白天可以靜音；一到晚上一定有聲音；新的一局從有聲音開始
         const p = await open(browser, { sec: 6, game: save('WSTVVV', 'VERDICT') });
-        await go(p); await p.click('.menu-btn'); await p.click('.menu-item >> text=主持人靜音'); assert.ok(await p.isVisible('.mute-tag'));
+        await go(p); await pickMenu(p, '.menu-item >> text=主持人靜音'); assert.ok(await p.isVisible('.mute-tag'));
         const gain = () => p.evaluate(() => window.__gain);
         await p.evaluate(() => { const c = GainNode.prototype.connect; GainNode.prototype.connect = function f(...a) { if (this.gain.value === 0 || this.gain.value === 1) window.__gain = this.gain.value; return c.apply(this, a); }; });
         await p.waitForSelector('.actions:not(.is-hidden)', { timeout: 9000 }); await sleep(650); await p.press('text=天黑'); await p.waitForSelector('.screen-night'); await sleep(500);
@@ -324,7 +328,7 @@ const TESTS = {
     // 試聽、玩法、更新紀錄
     await p.press('.test-voice .btn'); await p.waitForFunction(() => document.querySelector('.caption-test').textContent.includes('我是主持人')); assert.ok(await p.evaluate(() => window.__voice) >= 1);
     await p.evaluate(() => scrollTo(0, 0)); await p.click('.btn-ghost'); assert.equal(await p.locator('.how-roles li').count(), 4);
-    await p.locator('.sheet-actions .btn').dblclick(); await sleep(100); assert.equal(await p.locator('.sheet, .curtain').count(), 0, '連點「知道了」不能變成開始');
+    await sleep(350); await p.locator('.sheet-actions .btn').dblclick(); await sleep(100); assert.equal(await p.locator('.sheet, .curtain').count(), 0, '連點「知道了」不能變成開始');
     await p.click('.credit-version'); assert.ok(await p.isVisible('.changelog')); await p.keyboard.press('Escape'); assert.equal(await p.locator('.overlay').count(), 0);
     // 全部記得住，開始後名字是對的
     await p.reload(); assert.deepEqual((await set()).names.slice(0, 4), ['玩家 1', '玩家 2', '阿華', '玩家 4']); await sleep(600);
@@ -339,7 +343,7 @@ const TESTS = {
       async 選單不會卡死() { // 天亮時開著選單、確認視窗、玩法說明被打斷，回來選單還要打得開
         const p = await start('DAWN');
         for (const more of [null, 'text=結束這局', 'text=玩法說明', 'text=暫停']) {
-          await p.click('.menu-btn'); if (more) await p.click(more);
+          await p.click('.menu-btn'); if (more) { await sleep(350); await p.click(more); }
           await p.evaluate(() => { window.__hide(true); window.__hide(false); }); assert.equal(await p.locator('.overlay, .sheet, .pause').count(), 0, String(more));
           await go(p); await p.waitForSelector('.screen-dawn');
         }
@@ -353,7 +357,7 @@ const TESTS = {
         // 畫面卡住的時候連點：後面幾下晚了才輪到，也不能算
         const s0 = await start('SPEAK'); await sleep(600); const b0 = await s0.mid('.actions .btn');
         await s0.evaluate(() => document.querySelector('.actions .btn').addEventListener('click', () => { const end = performance.now() + 700; while (performance.now() < end); }, { once: true }));
-        await Promise.all([1, 2, 3].map(() => s0.finger([b0]).then((up) => up()))); await sleep(900);
+        await s0.taps(b0, 3); await sleep(900);
         assert.equal((await stored(s0)).game.speak.pos, 1, '畫面卡住時連點，跳過了一個人');
         const q = await start('SPEAK', { speak: { order: [0, 1, 2, 3, 4, 5], pos: 5 } }); await sleep(600);
         const c = await q.locator('.actions .btn').boundingBox(); await q.mouse.dblclick(c.x + c.width * 0.75, c.y + c.height / 2);
@@ -398,7 +402,7 @@ const TESTS = {
       },
       async 關掉視窗的連點不會按到底下() {
         const p = await start('SPEAK'); await sleep(600);
-        await p.click('.menu-btn'); await p.click('text=玩法說明'); await p.locator('.sheet-actions .btn').dblclick(); await sleep(50);
+        await pickMenu(p, 'text=玩法說明'); await sleep(350); await p.locator('.sheet-actions .btn').dblclick(); await sleep(50);
         assert.equal((await stored(p)).game.speak.pos, 0);
       },
       async 畫面打不開也救得回來() { // 不能留一片空白：可以重新打開，還是不行就放掉這一局
@@ -412,7 +416,7 @@ const TESTS = {
         await go(p); await role(p, '狼人'); await role(p, '預言家'); await at(p, 'DAWN'); assert.ok(p.errors[0].includes('壞掉'), p.errors.join());
       },
       async 發身分後可以再看一次() { // 大家都看完、還沒天黑：可以；還有人沒看：不行
-        const p = await start('DEALING'); await p.click('.menu-btn'); await p.click('text=忘記身分'); await p.waitForSelector('.peek');
+        const p = await start('DEALING'); await pickMenu(p, 'text=忘記身分'); await p.waitForSelector('.peek');
         const q = await start('DEALING', { dealing: { index: 2, seen: [true, true, false, false, false, false] } });
         await q.click('.menu-btn'); assert.equal(await q.locator('text=忘記身分').count(), 0);
       },
@@ -457,7 +461,7 @@ const TESTS = {
       await sleep(800); await p.click('.start-bar .btn'); await p.waitForSelector('.handoff-num', { timeout: 6000 }); await p.evaluate(() => { window.__same = 1; });
       await publish('98.2'); await saved('98.2'); await sleep(500);
       assert.equal(await p.evaluate(() => window.__same), 1, '遊戲中被重新載入了');
-      await p.click('.menu-btn'); await p.click('text=回設定'); await sleep(400); await p.click('.dialog .btn-primary'); await foot('98.2');
+      await pickMenu(p, 'text=回設定'); await sleep(400); await p.click('.dialog .btn-primary'); await foot('98.2');
       assert.equal(await p.evaluate(() => window.__same), undefined); await sleep(500);
       await p.click('.start-bar .btn'); await p.waitForSelector('.handoff-num', { timeout: 6000 }); assert.deepEqual(errors, []);
       return '停在首頁會自己換成新版，遊戲中不會被打斷，回首頁才換';

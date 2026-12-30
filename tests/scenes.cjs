@@ -51,7 +51,7 @@ const look = (i) => [dealing(i), async (p) => {
   await p.mouse.move(b.x + b.width / 2, b.y + b.height * 0.8); await p.mouse.down(); await sleep(350);
 }];
 const open = async (p) => { await p.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; })); await sleep(200); };
-const pickMenu = (text) => async (p) => { await go(p); await sleep(700); await p.click('.menu-btn'); if (text) await p.click(`.menu-item:has-text("${text}")`); await sleep(400); };
+const pickMenu = (text) => async (p) => { await go(p); await sleep(700); await p.click('.menu-btn'); await sleep(350); if (text) await p.click(`.menu-item:has-text("${text}")`); await sleep(400); };
 const LOG = [{ round: 1, wolfTarget: 0, saved: false, poison: null, checked: 5 }, { round: 2, wolfTarget: 8, saved: true, poison: null, checked: 1 }];
 const votes = (list) => list.map((target, i) => ({ voter: i + 1, target }));
 const DAYLOG = [
