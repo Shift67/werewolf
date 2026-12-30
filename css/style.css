@@ -1393,6 +1393,8 @@ html[data-muted] .mute-tag {
 .seatmap-ring {
   position: absolute;
   inset: 0;
+  width: 100%; /* 沒寫的話預設是 300px，看不見也會把畫面撐大 */
+  height: 100%;
   overflow: visible;
   opacity: 0;
   transform: rotate(-90deg);

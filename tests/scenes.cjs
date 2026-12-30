@@ -96,6 +96,10 @@ const SCENES = {
   peace: [save(R, 'DAWN'), async (p) => { await go(p); await talked('dawn')(p); }],
   words: [save(R, 'WORDS', { dead: [2], words: { queue: [2], pos: 0, next: 'NIGHT' } }), async (p) => { await go(p); await sleep(700); }],
   speak: [save(R, 'SPEAK', { dead: [2, 5], rules: { reveal: true }, speak: { order: [8, 9, 0, 1, 3, 4, 6, 7], pos: 0 } }), async (p) => { await go(p); await p.waitForFunction(() => document.querySelector('.speak-time')?.textContent === '58 秒', null, { timeout: 15000 }); }],
+  // 每個方向都有人出局：章不能超出畫面，也不能碰到按鈕
+  stamps: [save(R, 'SPEAK', { dead: [0, 1, 2, 3, 5, 6, 8], rules: { reveal: true }, speak: { order: [4, 7, 9], pos: 0 } }), async (p) => { await go(p); await sleep(900); }],
+  stamps6: [save('WSTVVV', 'SPEAK', { dead: [0, 2, 3, 4], rules: { talk: 0 }, speak: { order: [5, 1], pos: 0 } }), async (p) => { await go(p); await sleep(900); }],
+  stamps4: [save('WSTV', 'WORDS', { dead: [0, 2], rules: { reveal: true }, words: { queue: [0, 2], pos: 0, next: 'NIGHT' } }), async (p) => { await go(p); await sleep(900); }],
   speak4: [save('WSTV', 'SPEAK', { rules: { talk: 0 } }), async (p) => { await go(p); await sleep(700); }],
   tie: [save(R, 'TIEBREAK', { tie: { order: [3, 5], pos: 0, votes: 3 } }), async (p) => { await go(p); await sleep(700); }],
   vote: [save(R, 'VOTING'), async (p) => {

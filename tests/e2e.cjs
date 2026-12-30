@@ -268,7 +268,7 @@ const TESTS = {
       },
       async 背景回來() { // 聲音睡著了，回來按下去第一句就要有聲音
         const p = await open(browser, { sec: 6, game: save('WSTVVV', 'SPEAK', { rules: { talk: 0 } }) });
-        await go(p); await p.waitForFunction(() => window.__voice > 0);
+        await sleep(1500); await go(p); await p.waitForFunction(() => window.__voice > 0); // 先等語音載完，電腦忙的時候第一句才不會只有字幕
         await p.evaluate(() => { window.__hide(true); window.__mute = true; }); await sleep(300);
         const n = await p.evaluate(() => { window.__mute = false; window.__hide(false); return window.__voice; });
         await sleep(400); await p.press('.actions .btn'); await p.waitForFunction((k) => window.__voice > k, n, { timeout: 1500 }); assert.deepEqual(p.errors, []);

@@ -13,6 +13,11 @@ const TAP_SLOP = 6;
 const R_MIN = 40; // 桌子的半徑至少多少（px）
 const SMALL = 420; // 比這小就算小桌子：手機
 const TAG_MIN = 56; // 名條最窄多少（px），再窄一行放不到四個字
+const TAG_GAP = 2; // 線和名條中間的空隙（px）
+const TILT = 2; // 「出局」章是斜的，角會再多出去一點（px）
+const STAMP = 14; // 章露在名條外面多少（px），這樣不會蓋到名字
+const STAMP_TIGHT = 8; // 桌子半徑不到 ROOMY（手機橫放、名字很長）時，少露一點，中間的小字才放得下
+const ROOMY = 82;
 
 /** 角度（0° 在上方、順時針）→ 相對中心的座標。 */
 function polar(angle, r) {
@@ -105,7 +110,7 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
   /** 把一個人擺到某個角度：整組轉過去，名字轉向坐在那邊的人。 */
   function place(li, angle) {
     li.style.setProperty('--a', `${angle}deg`);
-    li.style.setProperty('--ext', `${li.querySelector('.seat-tag').offsetHeight / 2 + 2}px`);
+    li.style.setProperty('--ext', `${li.querySelector('.seat-tag').offsetHeight / 2 + TAG_GAP}px`);
     li.dataset.angle = String(Math.round(angle * 10) / 10);
   }
 
@@ -114,15 +119,19 @@ export function createSeatMap({ editable = false, onMove = null, center = null, 
    * 所以從最寬的開始試，撞到就再窄一點。（假設大家平均坐開，自己拖到一起的不管。）
    */
   function fitTable(size, L) {
+    el.classList.toggle('is-small', size < SMALL);
+    const r = fitTags(size, L, STAMP);
+    return size < SMALL && r < ROOMY ? fitTags(size, L, STAMP_TIGHT) : r;
+  }
+
+  function fitTags(size, L, stamp) {
     const tags = seats.map((li) => li.querySelector('.seat-tag'));
     const turn = (2 * Math.PI) / tags.length;
-    const stamp = size >= SMALL ? 14 : 8; // 名條外面留給「出局」章的空間
     el.style.setProperty('--stamp', `${stamp}px`);
-    el.classList.toggle('is-small', size < SMALL);
     let r = 0;
     for (let w = size >= 520 ? 150 : 110; w >= TAG_MIN; w -= 6) {
       el.style.setProperty('--tag-w', `${w}px`);
-      r = Math.max(R_MIN, size / 2 - L - stamp - Math.max(...tags.map((t) => t.offsetHeight)));
+      r = Math.max(R_MIN, size / 2 - L - TAG_GAP - stamp - TILT - Math.max(...tags.map((t) => t.offsetHeight)));
       const room = (r + L) * Math.sin(turn) - 2;
       const half = tags.map((t) => t.offsetWidth / 2);
       const hits = half.some((x, i) => {
