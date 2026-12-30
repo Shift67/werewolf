@@ -132,8 +132,8 @@ class Robot {
   /** 連點的話一次送出去，電腦再忙也是很快的連點。 */
   tap(p, times = 1) { return Promise.all(Array.from({ length: times }, () => [this.touch('touchStart', p.x, p.y), this.touch('touchEnd')]).flat()); }
 
-  /** 點下去會跳出視窗的話，等 0.3 秒的保護過去再點裡面的東西（快轉後只剩 15 毫秒）。 */
-  async tapOpen(p) { await this.tap(p); await sleep(300 / K + 25); }
+  /** 點下去會跳出視窗的話，等它畫出來、0.3 秒的保護也過去，再點裡面的東西（快轉後只剩 15 毫秒）。 */
+  async tapOpen(p) { await this.tap(p); await sleep(300 / K + 70); }
 
   /** 看一眼畫面，順便檢查一定要成立的事。 */
   async look() {

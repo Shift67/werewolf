@@ -6,7 +6,7 @@ import { remove } from './storage.js';
 import { cleanName } from './game.js';
 import { initAudio, wakeAudio, warmTap, playSound, setInterruptHandler, setSoundMuted, getContext } from './audio.js';
 import { loadVoice, unlockVoice, stopVoice, setMuted } from './voice.js';
-import { installGuards, keepAwake, primeAwake, tapTime } from './device.js';
+import { installGuards, keepAwake, primeAwake, afterPaint } from './device.js';
 import { TAP_GUARD_MS, RESULT_GUARD_MS, LAYER_GUARD_MS } from './config.js';
 import { h, confirm, hush, phrases, setStage } from './ui/dom.js';
 import { openMenu, closeMenu } from './ui/menu.js';
@@ -51,7 +51,7 @@ let gate = false; // 正在顯示「繼續」
 let gateBroken = false; // 按了「繼續」、還在準備時又被打斷
 let lastScreen = null;
 let turnKey = ''; // 現在是哪個畫面、輪到第幾位
-let turnAt = -1e9; // 什麼時候換的，用來擋連點
+let turnAt = -1e9; // 什麼時候換的，用來擋連點。還沒畫出來之前是 Infinity
 let blockedAt = -1e9; // 上一次擋掉的點擊
 let newer = false; // 新版已經下載好，等著換
 
@@ -70,6 +70,12 @@ const actions = new Proxy(store.actions, {
     };
   },
 });
+
+/** 剛換一頁、或剛關掉一個視窗：接下來這一小段時間，連點不算。 */
+function turned() {
+  turnAt = Infinity;
+  afterPaint(() => { turnAt = performance.now(); });
+}
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -104,10 +110,9 @@ const ctx = {
   /** 在點擊當下呼叫：解鎖聲音，回傳 { running, ready }。 */
   unlock: () => { primeAwake(); return unlockVoice(); },
   interrupt,
-  /** 剛換了一頁：接下來這一小段時間，底部按鈕先不算。 */
-  guardTaps: () => { turnAt = performance.now(); },
+  guardTaps: turned,
   /** 這一下是不是上一頁、或剛關掉的視窗留下來的連點。投票是一碰就算，不等 click，要自己問。 */
-  tooSoon: (e) => tapTime(e) - turnAt <= TAP_GUARD_MS,
+  tooSoon: () => performance.now() - turnAt <= TAP_GUARD_MS,
   takePrevious: () => { const el = previous; previous = null; return el; },
 
   /** 首頁按「開始」。 */
@@ -133,15 +138,11 @@ function render({ force = false, options = {} } = {}) {
   const s = store.get();
   const g = s.game;
   const key = `${s.screen}-${{ WORDS: g?.words, SPEAK: g?.speak, TIEBREAK: g?.tie }[s.screen]?.pos ?? ''}`;
-  const turned = key !== turnKey && !!turnKey; // 剛打開的第一頁前面沒有東西可以連點，不用擋
+  if (turnKey && turnKey !== key) turned(); // 剛打開的第一頁前面沒有東西可以連點，不用擋
   turnKey = key;
-  // 畫面排好也要時間，排好了再算一次
-  const guard = () => { if (turned) turnAt = performance.now(); };
-  guard();
   keepAwake(IN_GAME.has(s.screen));
   if (!force && current && current.screen === s.screen) {
     current.view.update?.(s);
-    guard();
     return;
   }
   current?.view.destroy?.();
@@ -161,7 +162,6 @@ function render({ force = false, options = {} } = {}) {
     hush(e);
     rescue();
   }
-  guard();
   swapVersion();
 }
 
@@ -275,20 +275,27 @@ function registerServiceWorker() {
  * - 剛換畫面、換下一位、或剛關掉一個視窗時，底部按鈕先不算，不然會按到底下的「下一位」，跳過一個人。
  */
 function installTapGuard() {
+  const LAYER = '.overlay, .sheet, .peek, .pause';
   const born = new WeakMap(); // 視窗 → 什麼時候跳出來的
   new MutationObserver((list) => {
-    for (const { addedNodes } of list) for (const n of addedNodes) born.set(n, performance.now());
+    for (const { addedNodes } of list) {
+      for (const n of addedNodes) {
+        if (!n.matches?.(LAYER)) continue;
+        born.set(n, Infinity);
+        afterPaint(() => born.set(n, performance.now()));
+      }
+    }
   }).observe(document.body, { childList: true });
   const block = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
   document.addEventListener('click', (e) => {
     if (!(e.target instanceof Element)) return;
-    const now = tapTime(e);
-    const layer = e.target.closest('.overlay, .sheet, .peek, .pause');
+    const now = performance.now();
+    const layer = e.target.closest(LAYER);
     if (layer && now - born.get(layer) <= LAYER_GUARD_MS) { block(e); return; }
     const hold = lastScreen === 'RESULT' ? RESULT_GUARD_MS : TAP_GUARD_MS;
     // 還在連點的話多擋一下，但最多兩倍，不會讓人覺得按鈕壞了
     const soon = now - turnAt <= hold || (now - blockedAt <= TAP_GUARD_MS && now - turnAt <= hold * 2);
-    if (layer) turnAt = performance.now();
+    if (layer) turned();
     if (gate || !soon || !e.target.closest('#app .actions, #app .result-actions, #app .start-bar, .peek .actions')) return;
     blockedAt = now;
     block(e);

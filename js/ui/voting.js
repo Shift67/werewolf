@@ -123,7 +123,7 @@ export function mount(root, ctx) {
     const g = game();
     const v = g.vote;
     if (pending || v.ballots.length >= v.order.length) return;
-    if (ctx.tooSoon(e)) return; // 上一頁、剛關掉的視窗的連點不算票
+    if (ctx.tooSoon()) return; // 上一頁、剛關掉的視窗的連點不算票
     if (!voteChoices(g.players, v.restrict).includes(target)) return;
     const btn = e.currentTarget;
     const r = btn.getBoundingClientRect();

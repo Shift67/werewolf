@@ -14,7 +14,7 @@ import { createCaption } from './caption.js';
 import { createNightRunner, planNight } from '../night.js';
 import { playLine, stopVoice, lineMs, setForced } from '../voice.js';
 import { startAmbient, stopAmbient } from '../audio.js';
-import { tapTime } from '../device.js';
+import { afterPaint } from '../device.js';
 import { NIGHT_SECONDS, HOLD_MS, NIGHT_GAP_DEG, TAP_GUARD_MS } from '../config.js';
 import {
   num, nightPhases, wolfChoices, witchView, seerChoices, isSafeNight, spreadAngles, facing, ROLE_LABEL, WOLF, WITCH, SEER,
@@ -59,18 +59,19 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
       return b;
     });
     let now = { choices: [], onPick: null };
-    let pressedAt = -1e9; // 上一次按中間的按鈕
+    let pressedAt = -1e9; // 上一次按中間的按鈕。還沒畫出來之前是 Infinity
     let blockedAt = -1e9; // 上一次擋掉的連點
     function pick(id) {
       if (!locked && now.choices.includes(id)) now.onPick(id);
     }
     /** 中間的按鈕：按了之後會換成別的按鈕，連點不能接著按下去，不然「先不要」會變成「救」。 */
-    function press(e, fn) {
+    function press(fn) {
       if (locked) return;
-      const t = tapTime(e);
+      const t = performance.now();
       if (t - pressedAt <= TAP_GUARD_MS || (t - blockedAt <= TAP_GUARD_MS && t - pressedAt <= TAP_GUARD_MS * 2)) { blockedAt = t; return; }
+      pressedAt = Infinity;
+      afterPaint(() => { pressedAt = performance.now(); });
       fn();
-      pressedAt = performance.now();
     }
     const el = h('div', { class: `night-board${phase === WOLF ? ' is-wolf' : ''}` }, seats, center);
     return {
@@ -89,7 +90,7 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
           h('p', { class: 'night-role' }, roleArt(phase), ROLE_LABEL[phase]),
           ...lines.map((t, i) => h('p', { class: i === 0 ? 'night-main' : 'night-sub' }, t)),
           ...actions.map(([label, fn, quiet]) => h('button', {
-            type: 'button', class: `night-btn${quiet ? ' is-quiet' : ''}`, onClick: (e) => press(e, fn),
+            type: 'button', class: `night-btn${quiet ? ' is-quiet' : ''}`, onClick: () => press(fn),
           }, label)));
         this.fit();
       },
