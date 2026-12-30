@@ -1,11 +1,17 @@
 // 公開版本號和更新紀錄：只寫在這裡，畫面和 CHANGELOG.md 都照這份。
 // 每次上線版本號加 0.1（v1.9 的下一版是 v1.10），最新的放最上面，每版最多 6 條。
 
-export const VERSION = '1.8';
+export const VERSION = '1.9';
 
 export const CREDIT = 'by 大鼻子哥布林';
 
 export const CHANGELOG = [
+  {
+    version: '1.9',
+    items: [
+      '加上五種背景和動畫的試用頁，選好再放進遊戲',
+    ],
+  },
   {
     version: '1.8',
     items: [

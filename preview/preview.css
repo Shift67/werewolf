@@ -1,0 +1,152 @@
+/* 試用頁：選好一版、放進遊戲之後，整個 preview 資料夾就可以刪掉。
+   動畫只動 transform 和 opacity，iPad 才不會卡。紅色只給狼人。 */
+html, body { height: 100%; overflow: hidden; background: #000000; }
+body { position: static; }
+.stage { --h: calc(var(--vh) - 128px - var(--safe-b)); position: relative; height: var(--h); overflow: hidden; background: #000000; color: #FFFFFF; }
+.art, .art > div { position: absolute; inset: 0; }
+.art svg { display: block; width: 100%; height: 100%; }
+.art .day { opacity: 0; transition: opacity 900ms ease-in-out; }
+.is-day .art .day { opacity: 1; }
+.veil { position: absolute; inset: 0; background: #000000; opacity: 0; transition: opacity 900ms ease-in-out; }
+[data-scene="night"] .veil { opacity: 0.5; }
+[data-style="E"][data-scene="night"] .veil { opacity: 0.74; }
+
+/* 只有會動的才用自己的中心；沒有 class 的照畫布座標轉 */
+:where(.art svg [class]) { transform-box: fill-box; }
+.twinkle { animation: twinkle 3.2s ease-in-out calc(var(--i) * -0.7s) infinite alternate; }
+@keyframes twinkle { from { opacity: 0.15; } to { opacity: 1; } }
+.drift { animation: drift 46s linear calc(var(--i) * -13s) infinite alternate; }
+@keyframes drift { from { transform: translateX(-140px); } to { transform: translateX(140px); } }
+.sway { transform-origin: 50% 100%; animation: sway 3.6s ease-in-out calc(var(--i) * -0.8s) infinite alternate; }
+@keyframes sway { from { transform: rotate(-2.2deg); } to { transform: rotate(2.2deg); } }
+.sway-s { animation: sway-s 5s ease-in-out calc(var(--i) * -1.1s) infinite alternate; }
+@keyframes sway-s { from { transform: translate(-7px, -3px); } to { transform: translate(7px, 4px); } }
+.smoke { opacity: 0; transform-origin: center; animation: smoke 5.4s linear calc(var(--i) * -1.8s) infinite; }
+.smoke.big { animation-duration: 7s; animation-delay: calc(var(--i) * -2.3s); }
+@keyframes smoke { 0% { opacity: 0; transform: translate(0, 0) scale(0.5); } 20% { opacity: 0.8; } 100% { opacity: 0; transform: translate(34px, -120px) scale(2.4); } }
+.blink { transform-origin: center; animation: blink 5.2s linear calc(var(--i) * -1.37s) infinite; }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.05); } }
+
+/* A 山村 */
+.win { transition: opacity 260ms ease-out calc(var(--i) * 170ms); }
+[data-scene="night"] .night .win { opacity: 0.08; }
+.rise { transform: translateY(330px); transition: transform 1700ms var(--settle) 150ms; }
+.is-day .rise { transform: none; }
+
+/* B 森林 */
+.eye-white { fill: #EDEFE4; }
+.pupil { fill: #0B1A15; }
+.peek.stay { animation: none; }
+.blink.is-wolf .eye-white, [data-scene="wolf"] .eye-white { fill: var(--wolf); }
+.peek { transform-origin: center; animation: peek 11s ease-in-out calc(var(--i) * -2.9s) infinite; }
+@keyframes peek { 0%, 62%, 100% { opacity: 1; transform: none; } 68%, 84% { opacity: 0; transform: scaleY(0.1); } }
+[data-scene="wolf"] .peek { animation: none; }
+/* 晚上不能有紅色：旁邊的人瞄到會以為在暗示 */
+[data-scene="night"] .blink.is-wolf .eye-white { fill: #EDEFE4; }
+.fly { animation: fly 17s linear calc(var(--i) * -1.2s) infinite; }
+@keyframes fly { from { transform: translate(0, 40px); } to { transform: translate(1400px, -140px); } }
+.flap { transform-origin: center; animation: flap 420ms ease-in-out calc(var(--i) * -130ms) infinite alternate; }
+@keyframes flap { from { transform: scaleY(1); } to { transform: scaleY(-0.5); } }
+.fall { animation: fall 9s linear calc(var(--i) * -1.7s) infinite; }
+@keyframes fall { 0% { opacity: 0; transform: translate(0, 0) rotate(0); } 10%, 88% { opacity: 1; } 50% { transform: translate(50px, 310px) rotate(200deg); } 100% { opacity: 0; transform: translate(-20px, 620px) rotate(420deg); } }
+
+/* C 營火 */
+.flame { transform-origin: 50% 100%; animation: flame 620ms ease-in-out calc(var(--i) * -210ms) infinite alternate; }
+@keyframes flame { 0% { transform: scale(1, 0.92) skewX(-3deg); } 50% { transform: scale(0.95, 1.05) skewX(2deg); } 100% { transform: scale(1.04, 0.98) skewX(4deg); } }
+.glow { transform-origin: center; animation: glow 1.9s ease-in-out calc(var(--i) * -0.5s) infinite alternate; }
+@keyframes glow { from { transform: scale(0.97); } to { transform: scale(1.03); } }
+.spark { opacity: 0; animation: spark 3.4s ease-out calc(var(--i) * -0.41s) infinite; }
+@keyframes spark { 0% { opacity: 1; transform: translate(0, 60px); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), -420px); } }
+.breathe { transform-origin: 50% 100%; animation: breathe 3s ease-in-out calc(var(--i) * -0.9s) infinite alternate; }
+@keyframes breathe { from { transform: none; } to { transform: scaleY(1.025) rotate(0.8deg); } }
+.wolf-eyes { opacity: 0; transition: opacity 500ms ease-out 500ms; }
+.wolf-red-on { fill: var(--wolf); }
+[data-scene="wolf"] .wolf-eyes { opacity: 1; }
+
+/* D 皮影 */
+.puppet { transform-origin: 50% 100%; animation: puppet 2.8s ease-in-out calc(var(--i) * -0.9s) infinite alternate; }
+@keyframes puppet { from { transform: rotate(-4deg); } to { transform: rotate(4deg) translateY(-12px); } }
+.arm { transform-origin: 0% 100%; animation: arm 1.9s ease-in-out calc(var(--i) * -0.6s) infinite alternate; }
+@keyframes arm { from { transform: rotate(-8deg); } to { transform: rotate(9deg); } }
+.lamp { transform-origin: center; animation: glow 2.4s ease-in-out infinite alternate; }
+.drape { transform-box: view-box; transform-origin: 0 0; transform: scaleX(0.42); transition: transform 620ms cubic-bezier(0.6, 0, 0.3, 1); }
+.is-shut .drape { transform: scaleX(1); }
+
+/* E 拼磚 */
+.tile { transform-origin: center; transform: rotate(calc((var(--q) + var(--turn, 0)) * 90deg)); transition: transform 620ms cubic-bezier(0.6, 0, 0.2, 1) calc(var(--i) * 45ms); }
+.tile > * { transform-origin: center; }
+.tile.turn { transition-delay: 0ms; }
+.tile-wolf { opacity: 0; transform-origin: center; transform: scale(0.2); transition: opacity 200ms linear calc(var(--i) * 45ms), transform 420ms var(--settle) calc(var(--i) * 45ms); }
+[data-scene="wolf"] .tile-wolf { opacity: 1; transform: none; }
+.wolf-fill { fill: var(--wolf); }
+
+/* 狼人贏：三道爪痕劃過畫面 */
+.slash.wolf-red { fill: var(--wolf); opacity: 0; transform-origin: 50% 0%; transform: scaleY(0); transition: transform 320ms cubic-bezier(0.7, 0, 0.2, 1), opacity 60ms linear; }
+[data-scene="wolf"] .slash.wolf-red { opacity: 1; transform: none; transition-delay: calc(350ms + var(--i) * 130ms); }
+
+/* ---------- 前面的畫面 ---------- */
+.ui { position: absolute; inset: 0; }
+.in { animation: in 520ms var(--settle) calc(var(--n, 0) * 70ms) both; }
+@keyframes in { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
+.p-title { position: absolute; top: 5%; left: 0; right: 0; text-align: center; font: 700 112px/1.1 var(--font-card); }
+.p-title span { display: inline-block; }
+.on-plate span { padding: 0 14px; background: var(--g); }
+.panel { position: absolute; top: 59%; bottom: 0; left: 0; right: 0; display: flex; flex-direction: column; justify-content: space-evenly; align-items: center; padding: 0 40px 16px; background: var(--g); }
+.counts { width: 100%; max-width: 640px; margin: 0; }
+.panel .deck { --card-w: 98px; --gap: 12px; margin: 0; }
+.go { width: 100%; max-width: 640px; }
+
+.ring { --r: min(39vw, calc(var(--h) * 0.37)); position: absolute; top: 53%; left: 50%; }
+.disc { position: absolute; width: calc(var(--r) * 1.42); height: calc(var(--r) * 1.42); margin: calc(var(--r) * -0.71); border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; background: var(--g); }
+.is-day .disc { background: var(--paper); color: var(--ink); }
+.disc b { font-size: 40px; line-height: 1.2; }
+.disc small { font-size: 19px; opacity: 0.8; }
+.disc .btn { min-width: 170px; }
+.disc .btn:disabled { visibility: hidden; }
+.spot { position: absolute; width: 76px; height: 76px; margin: -38px; transform: rotate(var(--a)) translateY(var(--r)); }
+.spot button, .spot .tag { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 76px; height: 76px; border: 2px solid #7A7A7A; border-radius: 50%; background: #141414; color: #FFFFFF; font: 700 32px/1 var(--font-ui); }
+.spot .tag { border: 0; border-radius: 12px; background: #FFFFFF; color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
+.spot .tag small { margin-top: 5px; font-size: 16px; font-weight: 400; }
+.spot button.sel { border-color: var(--accent); background: var(--accent); animation: sel 380ms var(--settle); }
+@keyframes sel { 0% { transform: scale(0.8); } 45% { transform: scale(1.18); } 100% { transform: none; } }
+.spot .tag.gone { color: #6B6B6B; background: #DADAD6; animation: gone 620ms var(--settle) 900ms both; }
+@keyframes gone { 0% { transform: none; } 35% { transform: scale(1.15) rotate(-7deg); } 100% { transform: scale(0.92) rotate(5deg); } }
+.say { position: absolute; top: 3.2%; left: 0; right: 0; text-align: center; font-size: 25px; font-weight: 700; }
+.say span { display: inline-block; padding: 6px 18px; border-radius: 10px; background: var(--g); }
+.time { position: absolute; top: 0; left: 0; right: 0; height: 5px; background: #FFFFFF; transform-origin: 0 0; animation: time 20s linear both; }
+@keyframes time { to { transform: scaleX(0); } }
+
+.p-win { position: absolute; top: 59%; bottom: 0; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: var(--g); }
+.p-win h1 { font: 700 104px/1.1 var(--font-card); }
+.p-win h1 span { display: inline-block; animation: letter 560ms var(--settle) calc(500ms + var(--n) * 110ms) both; }
+@keyframes letter { from { opacity: 0; transform: translateY(70px) scale(1.3); } to { opacity: 1; transform: none; } }
+.cards { display: flex; gap: 12px; --card-w: 90px; }
+
+/* ---------- 下面的切換列 ---------- */
+.bar { height: calc(128px + var(--safe-b)); padding: 8px 16px var(--safe-b); display: flex; flex-direction: column; gap: 8px; background: #FFFFFF; color: var(--ink); }
+.bar div { display: flex; gap: 8px; }
+.bar button { flex: 1; min-height: 52px; border: 2px solid var(--line); border-radius: 12px; background: #FFFFFF; color: var(--ink); font: 700 17px/1.2 var(--font-ui); transition: transform 90ms ease-out; }
+.bar button:active { transform: scale(0.96); }
+.bar button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: #FFFFFF; }
+
+@media (orientation: landscape) {
+  .p-title { font-size: 92px; }
+  [data-style="D"] .p-title { top: 10%; left: 5%; right: auto; writing-mode: vertical-rl; }
+  [data-style="D"] .p-title span { padding: 0; background: none; }
+  .panel { top: 57%; display: grid; grid-template-columns: 330px auto; justify-content: center; align-content: space-evenly; gap: 8px 32px; }
+  .panel .counts { grid-template-columns: 1fr; gap: 8px; }
+  .panel .count { padding: 4px 8px; }
+  .panel .deck { --card-w: 92px; }
+  .go { grid-column: 1 / 3; max-width: none; }
+  .p-win { flex-wrap: wrap; align-content: center; gap: 12px 44px; }
+  .p-win .cards { --card-w: 80px; }
+  .p-win h1 { font-size: 92px; }
+  .spot, .spot button, .spot .tag { width: 68px; height: 68px; }
+  .spot { margin: -34px; }
+  .disc b { font-size: 32px; }
+  .disc { gap: 7px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage *, .stage *::before { animation: none !important; transition: none !important; }
+}
