@@ -15,7 +15,8 @@ const K = Number(process.env.K || 20); // 時間快轉幾倍
 const GUARD = 100; // 擋連點的時間改成這麼久（真的毫秒）
 const STUCK_MS = 25000; // 畫面這麼久（真的時間）沒有往前走，就算卡住
 const DIR = path.join(__dirname, 'screenshots');
-const SCREENS = [[820, 1092], [1180, 714], [390, 664], [1024, 1292], [744, 1026], [844, 340], [375, 547], [1366, 950]];
+// iPad Pro 11 吋直放和橫放。TURN=0 只用直放、TURN=1 只用橫放，中途不轉
+const SCREENS = [[834, 1194], [1194, 834]].filter((_, i) => process.env.TURN == null || Number(process.env.TURN) === i);
 const LABEL = { wolf: '狼人', seer: '預言家', witch: '女巫', villager: '平民' };
 const ID = Object.fromEntries(Object.entries(LABEL).map(([k, v]) => [v, k]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
