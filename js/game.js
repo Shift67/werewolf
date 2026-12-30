@@ -96,6 +96,11 @@ export function defaultName(i) {
   return `玩家 ${i + 1}`;
 }
 
+/** 換座位之後，沒改過的「玩家 k」跟著新號碼走，才不會 2 號叫「玩家 3」。 */
+export function renumberNames(names) {
+  return names.map((n, i) => (/^玩家 \d+$/.test(cleanName(n)) ? defaultName(i) : n));
+}
+
 /** 去頭尾空白、合併連續空白、最多 20 個字。 */
 export function cleanName(raw) {
   const s = String(raw ?? '').replace(/\s+/g, ' ').trim();

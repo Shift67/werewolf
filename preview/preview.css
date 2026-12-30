@@ -1,0 +1,48 @@
+/* 預覽頁專用，沒有放進遊戲 */
+.pv { width: 100%; max-width: 720px; margin: 0 auto; padding: 24px 24px 80px; }
+.pv h1 { font-family: var(--font-card); font-size: 44px; line-height: 1.2; }
+.pv h2 { margin-top: 56px; font-size: 26px; font-weight: 700; }
+.pv-text { margin-top: 6px; color: #5E5E5E; font-size: 17px; }
+.pv-label { margin: 28px 0 10px; font-size: 18px; font-weight: 700; }
+.role-art { display: block; width: 100%; height: 100%; }
+
+.pv-count { display: flex; align-items: center; gap: 16px; margin-top: 20px; }
+.pv-count output { min-width: 4em; text-align: center; font-size: 28px; font-weight: 700; }
+.pv-step { width: 48px; height: 48px; flex: none; border: 1.5px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 24px; line-height: 1; cursor: pointer; }
+.pv-step:disabled { color: var(--out); cursor: default; }
+
+/* A：一人一張牌 */
+.deck { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.deck-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; aspect-ratio: 3 / 4; min-width: 0; padding: 6px 2px; border: 0; border-radius: 3px; background: var(--paper); box-shadow: 0 2px 8px rgba(17, 17, 17, 0.12); font-size: 15px; font-weight: 700; cursor: pointer; }
+.deck-card .role-art { width: 62%; height: auto; }
+.deck-card[aria-pressed="true"] { outline: 2.5px solid var(--accent); outline-offset: 1px; }
+.deck-note { min-height: 54px; margin-top: 14px; font-size: 17px; }
+.deck-wolf { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 18px; font-weight: 700; }
+
+/* B：四格角色 */
+.kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.kind { display: grid; grid-template-columns: 52px 1fr; align-items: center; column-gap: 14px; min-width: 0; padding: 16px; border-radius: 3px; background: var(--paper); box-shadow: 0 2px 8px rgba(17, 17, 17, 0.12); }
+.kind .role-art { width: 52px; height: 52px; }
+.kind-name { font-size: 19px; font-weight: 700; line-height: 1.3; }
+.kind-num { font-size: 17px; color: #5E5E5E; }
+.kind-desc { grid-column: 1 / -1; margin-top: 10px; font-size: 15px; line-height: 1.45; color: #5E5E5E; }
+.kind-wolf { grid-column: 1 / -1; grid-template-columns: 52px 1fr auto; }
+.kind:last-child { grid-column: 1 / -1; }
+.kind-steps { display: flex; gap: 8px; }
+
+/* 紙條 */
+.pv-notes { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 16px; margin-top: 20px; justify-items: center; }
+.pv .note { --note-w: min(40vw, 260px); }
+.pv .note-hint { font-size: 16px; }
+.note-content .role-art { width: 38%; height: auto; margin-bottom: 7%; }
+.note.has-art .note-word { font-size: calc(var(--note-w) * 0.19); }
+.pv .note .note-sub { margin-top: 8px; font-size: max(11px, calc(var(--note-w) * 0.066)); }
+
+/* 結果 */
+.pv-result { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 18px; }
+.pv-result td { padding: 10px 6px; border-bottom: 1px solid var(--line); }
+.pv-result .role-art { width: 30px; height: 30px; }
+.pv-result td:first-child { width: 2em; font-size: 22px; font-weight: 700; }
+.pv-result td:nth-child(3) { width: 42px; }
+
+@media (max-width: 480px) { .deck { gap: 8px; } .deck-card { font-size: 14px; } }

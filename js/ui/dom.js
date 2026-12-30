@@ -50,6 +50,12 @@ export function nameStyle(name, maxPx, minPx, widthExpr) {
   };
 }
 
+const openDialogs = new Set();
+/** 被打斷時把還開著的視窗都當成取消。 */
+export function closeDialogs() {
+  for (const close of [...openDialogs]) close(null);
+}
+
 /**
  * 視窗。choices：[{ label, value, primary }]，回傳被選的 value；點背景或按 Esc 回傳 null。
  */
@@ -60,6 +66,7 @@ export function choose({ title, body, choices, dismissable = true }) {
     const close = (v) => {
       if (done) return;
       done = true;
+      openDialogs.delete(close);
       document.removeEventListener('keydown', onKey, true);
       wrap.remove();
       if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus({ preventScroll: true });
@@ -83,6 +90,7 @@ export function choose({ title, body, choices, dismissable = true }) {
     }, panel);
     document.addEventListener('keydown', onKey, true);
     document.body.append(wrap);
+    openDialogs.add(close);
     const first = btns.find((b) => b.classList.contains('btn-primary')) || btns[0];
     first?.focus({ preventScroll: true });
   });

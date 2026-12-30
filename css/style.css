@@ -2743,3 +2743,16 @@ html[data-stage="black"] body {
 .story-list dd {
   margin: 0;
 }
+
+/* 手機：結果可以換行，名字才不會被擠成直排 */
+@media (max-width: 480px) {
+  .res-status {
+    white-space: normal;
+    width: 5.6em;
+    font-size: 16px;
+  }
+
+  .res-num {
+    width: 2em;
+  }
+}

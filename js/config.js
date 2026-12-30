@@ -65,6 +65,10 @@ export const FALLBACK_BASE_MS = 900;
 // 傳給下一位之前全黑多久（毫秒）。調低：下一個人可能看到殘影。
 export const BLACKOUT_MS = 600;
 
+// 換畫面、換下一位之後，多久內底部按鈕不算（毫秒）。擋掉連點，免得跳過一個人或直接開新局。
+// 調高：更不會誤按，但動作快的人會覺得按了沒反應。
+export const TAP_GUARD_MS = 450;
+
 // 發言秒數的選項，0 是不限時；第一個以外都可以改。TALK_DEFAULT 是預設值。
 // 調高：每個人講得比較完整，但一輪會很久。時間到只會提醒，不會自動換人。
 export const TALK_OPTIONS = [30, 60, 90, 0];

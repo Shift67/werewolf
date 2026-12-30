@@ -45,7 +45,14 @@ export function loadVoice() {
   })();
 }
 
-async function decodeAll() {
+let decoding = Promise.resolve();
+/** 解碼。正在解碼時再呼叫，會等同一批做完，不會提早說好了。 */
+function decodeAll() {
+  decoding = decoding.then(decodeRest);
+  return decoding;
+}
+
+async function decodeRest() {
   await filesReady;
   const ac = getContext();
   if (!ac) return;

@@ -1,11 +1,17 @@
 // 白天右上角的「選單」：暫停、忘記身分、主持人靜音、結束這局、回設定。後兩者要二次確認。最下方是署名和版本號。
 // 晚上沒有這個選單，只有角落的「長按暫停」。
 
-import { h, confirm } from './dom.js';
+import { h, confirm, closeDialogs } from './dom.js';
 import { credit } from './credit.js';
 import { openPeek } from './peek.js';
 
-let menuOpen = false;
+let closeCurrent = null; // 開著的選單或暫停畫面
+
+/** 被打斷時收掉選單、暫停和確認視窗。一定要走這裡，不能只把 DOM 拿掉，不然選單會以為自己還開著。 */
+export function closeMenu() {
+  closeCurrent?.();
+  closeDialogs();
+}
 
 export function showPause() {
   const el = h('div', {
@@ -16,6 +22,7 @@ export function showPause() {
     tabindex: '-1',
   }, h('p', { class: 'pause-text' }, '已暫停，點一下繼續'));
   const close = () => {
+    closeCurrent = null;
     el.remove();
     document.removeEventListener('keydown', onKey, true);
   };
@@ -23,16 +30,19 @@ export function showPause() {
   el.addEventListener('click', close);
   document.addEventListener('keydown', onKey, true);
   document.body.append(el);
+  closeCurrent = close;
   el.focus({ preventScroll: true });
 }
 
 export function openMenu(ctx) {
-  if (menuOpen) return;
-  menuOpen = true;
+  if (closeCurrent) return;
   const { actions } = ctx;
+  const { screen, game } = ctx.store.get();
+  // 還有人沒看過身分時不能用，不然後面的人會被先看到
+  const canPeek = screen !== 'DEALING' || game.dealing.index >= game.players.length;
 
   const close = () => {
-    menuOpen = false;
+    closeCurrent = null;
     wrap.remove();
     document.removeEventListener('keydown', onKey, true);
   };
@@ -47,7 +57,7 @@ export function openMenu(ctx) {
 
   const panel = h('div', { class: 'menu-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': '選單' },
     item('暫停', '畫面全部遮起來', () => { close(); showPause(); }),
-    ctx.store.get().screen === 'DEALING' ? null : item('忘記身分', '選自己的名字，再看一次', () => { close(); openPeek(ctx); }),
+    canPeek ? item('忘記身分', '選自己的名字，再看一次', () => { close(); openPeek(ctx); }) : null,
     item(ctx.isMuted() ? '打開主持人的聲音' : '主持人靜音', '只有白天有效，晚上一定會出聲', () => {
       ctx.setMuted(!ctx.isMuted());
       close();
@@ -71,5 +81,6 @@ export function openMenu(ctx) {
   }, panel);
   document.addEventListener('keydown', onKey, true);
   document.body.append(wrap);
+  closeCurrent = close;
   panel.querySelector('button')?.focus({ preventScroll: true });
 }

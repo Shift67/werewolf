@@ -6,8 +6,9 @@ import { cleanName } from './game.js';
 import { initAudio, setInterruptHandler, setSoundMuted, getContext } from './audio.js';
 import { loadVoice, unlockVoice, stopVoice, setMuted } from './voice.js';
 import { installGuards, keepAwake } from './device.js';
+import { TAP_GUARD_MS } from './config.js';
 import { h } from './ui/dom.js';
-import { openMenu } from './ui/menu.js';
+import { openMenu, closeMenu } from './ui/menu.js';
 import { closePeek } from './ui/peek.js';
 import * as setupUI from './ui/setup.js';
 import * as dealingUI from './ui/dealing.js';
@@ -42,6 +43,8 @@ let previous = null; // 上一個畫面的元素，天黑時從兩邊闔起來�
 let gate = false; // 正在顯示「繼續」
 let gateBroken = false; // 按了「繼續」、還在準備時又被打斷
 let lastScreen = null;
+let turnKey = ''; // 現在是哪個畫面、輪到第幾位
+let turnAt = -1e9; // 什麼時候換的，用來擋連點
 
 // 所有動作都包一層：萬一有例外，畫面重畫一次，不讓 app 卡死。
 // 不印錯誤內容，避免 console 洩漏晚上的事。
@@ -105,6 +108,9 @@ const ctx = {
 function render({ force = false, options = {} } = {}) {
   if (gate) return;
   const s = store.get();
+  const g = s.game;
+  const key = `${s.screen}-${{ WORDS: g?.words, SPEAK: g?.speak, TIEBREAK: g?.tie }[s.screen]?.pos ?? ''}`;
+  if (key !== turnKey) { turnKey = key; turnAt = performance.now(); }
   keepAwake(IN_GAME.has(s.screen));
   if (!force && current && current.screen === s.screen) {
     current.view.update?.(s);
@@ -129,13 +135,14 @@ store.subscribe(() => render());
 /** 切到背景、鎖螢幕、來電、長按暫停。晚上和天亮：立刻收掉畫面和聲音，只留「繼續」。 */
 function interrupt() {
   closePeek();
+  closeMenu();
   if (gate) { gateBroken = true; return; }
   stopVoice();
   const { screen } = store.get();
   if (!GUARDED.has(screen)) return;
   current?.view.destroy?.();
   current = null;
-  document.querySelectorAll('.overlay, .pause').forEach((x) => x.remove());
+  document.querySelectorAll('.overlay').forEach((x) => x.remove());
   showGate();
 }
 
@@ -184,10 +191,30 @@ function showGate() {
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+  // 有新版而且還停在首頁：自己重新載入一次就換好。遊戲中不動，下次打開再換。
+  if (!navigator.serviceWorker.controller) return;
+  let done = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    const busy = document.querySelector('.curtain, .overlay, .fold[open]') || document.activeElement?.matches('textarea');
+    if (done || busy || gate || store.get().screen !== 'SETUP') return;
+    done = true;
+    window.location.reload();
+  });
+}
+
+/** 剛換畫面或換下一位時，底部按鈕先不算，連點才不會多按一次。 */
+function installTapGuard() {
+  document.addEventListener('click', (e) => {
+    if (gate || performance.now() - turnAt > TAP_GUARD_MS) return;
+    if (!(e.target instanceof Element) || !e.target.closest('#app .actions, #app .result-actions')) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
 }
 
 function boot() {
   installGuards();
+  installTapGuard();
   registerServiceWorker();
   loadVoice();
   applyMute();

@@ -8,7 +8,7 @@ import { TALK_OPTIONS } from '../config.js';
 import { sayLines, stopVoice, setForced } from '../voice.js';
 import {
   MIN_PLAYERS, MAX_PLAYERS, NAME_MAX, ROLES, ROLE_LABEL, cleanName, fillEmptyName, preset, maxWolves,
-  roleCounts, validateRoles, validateNames, evenAngles, normAngle, ringOrder,
+  roleCounts, validateRoles, validateNames, evenAngles, normAngle, renumberNames, ringOrder,
 } from '../game.js';
 
 const CURTAIN_MS = 180;
@@ -105,7 +105,7 @@ export function mount(root, ctx) {
       angles[i] = normAngle(angle);
       const order = ringOrder(angles);
       const vis = visibleNames();
-      s.names = [...order.map((k) => vis[k]), ...s.names.slice(s.count)];
+      s.names = renumberNames([...order.map((k) => vis[k]), ...s.names.slice(s.count)]);
       s.angles = order.map((k) => angles[k]);
       save();
       renderNames();
@@ -264,7 +264,7 @@ export function mount(root, ctx) {
       const order = rows().map((r) => Number(r.dataset.index));
       const vis = visibleNames();
       const reordered = order.map((idx) => vis[idx]);
-      s.names = [...reordered, ...s.names.slice(s.count)];
+      s.names = renumberNames([...reordered, ...s.names.slice(s.count)]);
       save();
       renderNames();
       refresh();

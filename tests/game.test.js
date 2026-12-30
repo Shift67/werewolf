@@ -233,6 +233,9 @@ t('座位：拖過別人會重新編號，第 1 位不變；遊戲中不能拖�
     y.forEach((v, q) => assert.ok(G.normAngle(y[(q + 1) % k] - v) > 26, `晚上號碼疊在一起 ${y}`));
   }
 });
+t('換座位後預設名字跟著號碼走，自己取的名字不動', () => {
+  assert.deepEqual(G.renumberNames(['玩家 1', '玩家 3', '阿華', '玩家 2']), ['玩家 1', '玩家 2', '阿華', '玩家 4']);
+});
 t('每晚紀錄：做了什麼、出局後才算出局、第一晚不殺人', () => {
   const s = night('WSTVVVVV'); run(s, { wolf: 1, poison: 3, check: 0 }); toVote(s); vote(s, Array(6).fill(null)); s.actions.afterVerdict();
   const g = run(s, { wolf: 4 }); const say = (i) => G.nightStory(g, g.log[i]).map((x) => x[1]);

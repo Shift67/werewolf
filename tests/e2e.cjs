@@ -1,10 +1,11 @@
 // 端對端測試（真的瀏覽器）。先開伺服器：python3 -m http.server 8765
-// 用法：node tests/e2e.cjs <play|shots|secret|resume|day|offline> [網址] [截圖資料夾]
+// 用法：node tests/e2e.cjs <play|shots|secret|resume|day|offline|bugs> [網址] [截圖資料夾]
 //   play    縮短秒數，用畫面真的玩完整局（含公開身分）
 //   shots   四種尺寸各畫面截圖，檢查有沒有文字被切掉
 //   secret  保密測試：三種情況的語音順序一樣、總長度相差不超過 0.2 秒
 //   day     發言計時、拖動座位、忘記身分、每晚紀錄
 //   offline 裝好之後斷網，還能打開並念出語音；別的遊戲的快取不能被刪
+//   bugs    修過的問題：選單卡死、連點跳過人、發身分後忘記身分
 //   resume  每個晚上階段重新整理、切到背景，都只剩「繼續」
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -103,6 +104,7 @@ async function play(browser) {
   await p.waitForSelector('button:has-text("試聽主持人"):enabled', { timeout: 15000 });
   assert.ok(await p.evaluate(() => window.__played) >= 1, '試聽真的有送出聲音');
   await p.click('.start-bar .btn');
+  await p.waitForSelector('.btn-light'); await sleep(500); // 剛換畫面時按鈕不算
   for (let i = 0; i < 6; i++) {
     await p.click('.btn-light');
     assert.ok(await p.locator('.pass-wrap').evaluate((e) => getComputedStyle(e).visibility === 'hidden'));
@@ -143,6 +145,7 @@ async function play(browser) {
       const btn = (id) => p.locator('.vote-btn').nth((v.restrict || game.players.filter((x) => x.alive).map((x) => x.id)).indexOf(id));
       const tap = (id) => btn(id).dispatchEvent('pointerdown', { pointerType: 'touch', clientX: 300, clientY: 400 });
       const count = v.order.length;
+      await sleep(500);
       if (night === 1) { // 第一天：連點一個好人出局，順便測收回和棄票
         await p.click('text=棄票'); await p.click('text=收回上一票');
         for (let i = 0; i < count; i++) await tap(villager);
@@ -157,7 +160,7 @@ async function play(browser) {
     }
   }
   assert.ok(night >= 2 && ['DAWN', 'WORDS', 'SPEAK', 'VOTING', 'VERDICT', 'RESULT'].every((x) => seen.has(x)), [...seen].join());
-  await p.waitForSelector('.result-title');
+  await p.waitForSelector('.result-title'); await sleep(500);
   await p.click('text=回設定'); await p.waitForSelector('.setup');
   await p.click('.credit-version'); await p.waitForSelector('.changelog');
   assert.deepEqual(p.errors, []);
@@ -170,7 +173,7 @@ async function shots(browser) {
     ['1-home', null, async (p) => { }],
     ['2-rules', null, async (p) => { await p.click('summary:has-text("規則")'); }],
     ['3-handoff', save(R, 'DEALING', { dealing: { index: 8, seen: R.split('').map((_, i) => i < 8) } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.handoff-num'); await sleep(600); }],
-    ['4-note', save(R, 'DEALING', { dealing: { index: 1, seen: R.split('').map((_, i) => i < 1) } }), async (p) => { await p.click('button:text-is("繼續")'); await p.click('.btn-light'); await p.locator('.note').hover(); await p.mouse.down(); await sleep(300); }],
+    ['4-note', save(R, 'DEALING', { dealing: { index: 1, seen: R.split('').map((_, i) => i < 1) } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.btn-light'); await sleep(500); await p.click('.btn-light'); await p.locator('.note').hover(); await p.mouse.down(); await sleep(300); }],
     ['5-witch', save(R, 'NIGHT', { dead: [4], night: { phase: 'witch', accepting: true, wolfTarget: 8, saved: false, poison: null, checked: null } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.night-btn', { timeout: 15000 }); await sleep(900); }],
     ['6-poison', save(R, 'NIGHT', { dead: [4], night: { phase: 'witch', accepting: true, wolfTarget: 8, saved: false, poison: null, checked: null } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.night-btn', { timeout: 15000 }); await p.click('.night-seat >> nth=5'); await sleep(900); }],
     ['7-dawn', save(R, 'DAWN', { dead: [2, 8], dawn: { dead: [2, 8], hasWords: true } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.screen-dawn .actions:not(.is-hidden)', { timeout: 20000 }); }],
@@ -291,13 +294,42 @@ async function day(browser) {
   await p.click('.menu-btn'); await p.click('text=結束這局'); await p.click('.dialog .btn-primary');
   assert.ok((await p.textContent('.story')).includes('救了 4 號')); assert.ok((await p.textContent('.story')).includes('查 1 號，是狼人'));
   // 首頁拖過別人：號碼跟著換，名字不會不見
-  await p.click('text=回設定'); await p.click('summary:has-text("座位")'); await p.locator('.seat-setup').scrollIntoViewIfNeeded();
+  await sleep(500); await p.click('text=回設定'); await p.locator('.name-input').nth(1).fill('阿華'); await p.click('summary:has-text("座位")'); await p.locator('.seat-setup').scrollIntoViewIfNeeded();
   const c = await p.locator('.seat-setup').boundingBox(); const two = await p.locator('.seat >> nth=1 >> .seat-tag').boundingBox();
   await p.mouse.move(two.x + two.width / 2, two.y + two.height / 2); await p.mouse.down(); await p.mouse.move(c.x + c.width / 2, c.y + 60); await p.mouse.move(c.x + c.width / 2 + 40, c.y + 60); await p.mouse.up();
   const names = await p.evaluate(() => JSON.parse(localStorage.getItem('werewolf.settings')).names.slice(0, 6));
-  assert.deepEqual(names.slice().sort(), ['玩家 1', '玩家 2', '玩家 3', '玩家 4', '玩家 5', '玩家 6']); assert.equal(names[0], '玩家 1'); assert.notEqual(names[1], '玩家 2');
+  const at = names.indexOf('阿華'); assert.ok(at > 1, names.join()); names.forEach((x, i) => { if (i !== at) assert.equal(x, `玩家 ${i + 1}`); });
   assert.deepEqual(p.errors, []);
   console.log('  通過  發言計時、忘記身分、拖動座位、每晚紀錄');
+}
+
+async function bugs(browser) {
+  const hide = (p) => p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__vis }); window.__vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange')); window.__vis = 'visible'; });
+  const start = async (screen, extra) => { const p = await open(browser, { game: save('WSTVVV', screen, extra) }); await p.click('button:text-is("繼續")'); await p.waitForSelector(`.screen-${screen.toLowerCase()}`); return p; };
+  const menu = async () => { // 天亮時開著選單或確認視窗被打斷，回來選單還要打得開
+    const p = await start('DAWN');
+    for (const more of [null, 'text=結束這局']) {
+      await p.click('.menu-btn'); if (more) await p.click(more);
+      await hide(p); assert.equal(await p.locator('.overlay').count(), 0);
+      await p.click('button:text-is("繼續")'); await p.waitForSelector('.screen-dawn');
+    }
+    await p.click('.menu-btn'); await p.waitForSelector('.menu-panel', { timeout: 2000 }); assert.deepEqual(p.errors, []);
+  };
+  const twice = async () => { // 連點兩下只算一次
+    const p = await start('SPEAK'); await sleep(600);
+    await p.dblclick('.actions .btn'); assert.equal((await p.state()).game.speak.pos, 1, '連點跳過了一個人');
+    const q = await start('SPEAK', { speak: { order: [0, 1, 2, 3, 4, 5], pos: 5 } }); await sleep(600);
+    const b = await q.locator('.actions .btn').boundingBox(); await q.mouse.dblclick(b.x + b.width * 0.75, b.y + b.height / 2);
+    const s = await q.state(); assert.equal(s.screen, 'VOTING'); assert.equal(s.game.vote.ballots.length, 0, '連點變成棄票');
+  };
+  const forgot = async () => { // 大家都看完、還沒天黑：可以再看一次；還有人沒看就不行
+    const p = await start('DEALING'); await p.click('.menu-btn'); await p.click('text=忘記身分'); await p.waitForSelector('.peek');
+    const q = await start('DEALING', { dealing: { index: 2, seen: [true, true, false, false, false, false] } });
+    await q.click('.menu-btn'); assert.equal(await q.locator('text=忘記身分').count(), 0);
+  };
+  const r = await Promise.allSettled([menu(), twice(), forgot()]);
+  r.forEach((x, i) => console.log(`  ${x.status === 'fulfilled' ? '通過' : '失敗'}  ${['選單不會卡死', '連點只算一次', '發身分後可以再看一次'][i]}`, x.reason?.message.split('\n')[0] || ''));
+  assert.ok(r.every((x) => x.status === 'fulfilled'));
 }
 
 async function offline(browser) {
@@ -319,5 +351,5 @@ async function offline(browser) {
 
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
-  try { await { play, shots, secret, resume, day, offline }[MODE](browser); } catch (e) { console.log(`  失敗  ${MODE}`, e.message); process.exitCode = 1; } finally { await browser.close(); }
+  try { await { play, shots, secret, resume, day, offline, bugs }[MODE](browser); } catch (e) { console.log(`  失敗  ${MODE}`, e.message); process.exitCode = 1; } finally { await browser.close(); }
 })();
