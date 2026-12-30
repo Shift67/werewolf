@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import * as G from '../js/game.js';
 import { createStore, sanitizeState } from '../js/state.js';
-import { planNight } from '../js/night.js';
+import { createNightRunner, fakePace, planNight } from '../js/night.js';
 import { resolveNight, OUT_TEXT } from '../js/effects.js';
 import { MODES } from '../js/modes.js';
 import { defaultSettings, sanitizeSettings } from '../js/settings.js';
@@ -131,6 +131,37 @@ t('保密：守衛活著或出局、有守沒守，時間表完全一樣；15 �
 });
 
 const hunted = (acts, rules) => { const s = night('WSTHVVVW', rules); run(s, acts); s.actions.afterDawn(); return s; };
+t('晚上做完就換下一個：跳到閉眼，後面的事一件都沒少，間隔也沒變', () => {
+  const s = night('WSTGVVV'); const plan = planNight(s.get().game, G.nightPhases(s.get().game), () => 1000);
+  let clock = 0; const got = []; let wake = null;
+  const r = createNightRunner({ plan, now: () => clock, onEvent: (e) => got.push([clock, e.type, e.phase]), setTimer: (fn, ms) => { wake = () => { clock += ms; fn(); }; return 1; }, clearTimer: () => { wake = null; } });
+  r.start(); const openAt = {};
+  for (let i = 0; i < 5000 && !got.some((x) => x[1] === 'end'); i++) {
+    const last = got.at(-1); if (last[1] === 'count' && !openAt[last[2]]) { openAt[last[2]] = clock; r.skip('lock'); assert.deepEqual(got.at(-1).slice(1), ['say', last[2]]); }
+    wake();
+  }
+  assert.deepEqual(got.filter((x) => x[1] !== 'say').map((x) => x.slice(1)), plan.filter((e) => e.type !== 'say').map((e) => [e.type, e.phase]));
+  for (const p of ['guard', 'wolf', 'witch', 'seer']) { const at = (y) => got.find((x) => x[1] === y && x[2] === p)[0]; assert.ok(at('lock') - at('count') < 5, p); assert.ok(at('black') - at('lock') >= 995); }
+  r.skip('lock'); // 結束之後再按沒有作用
+});
+t('出局的角色會照以前的速度假裝，不會跑滿、也不會馬上結束', () => {
+  for (let i = 0; i < 500; i++) {
+    const a = fakePace([8000, 12000], 18000); assert.ok(a >= 6400 && a <= 15000, String(a));
+    const b = fakePace([], 18000); assert.ok(b >= 5000 && b <= 10000); assert.ok(fakePace([500], 18000) === 3000); assert.ok(fakePace([99999], 18000) === 18000);
+  }
+  const s = night('WSTGVVV'); s.actions.nightPhase('wolf'); s.actions.nightLock(7000); s.actions.nightPhase('witch'); s.actions.nightLock(); assert.deepEqual(s.get().game.paces, { wolf: [7000] });
+  assert.deepEqual(sanitizeState({ ...s.get(), game: { ...s.get().game, paces: undefined } }).game.paces, {}, 'v1.6 的存檔沒有這個');
+});
+t('晚上每個角色、每種情況都有按鈕可以做完；出局不算在內', () => {
+  for (const safeFirst of [false, true]) {
+    const s = night('WSTGVVV', { safeFirst }); const done = () => {};
+    const btn = () => { const g = s.get().game; return ROLE[g.night.phase].night.view({ g, ui: { pick: null }, act() {}, redraw() {}, done }).actions.some((a) => a[1] === done); };
+    for (const [phase, type, to] of [['guard', 'guard', 5], ['wolf', 'kill', 4], ['witch', 'save', 4], ['seer', 'check', 0]]) {
+      s.actions.nightPhase(phase); assert.ok(btn(), `${phase} 還沒選`);
+      if (!safeFirst || phase === 'seer') { s.actions.nightAct(type, to); assert.ok(btn(), `${phase} 選好了`); }
+    }
+  }
+});
 t('獵人：被狼人殺可以帶走一個人，公布後才開槍，做完才檢查勝負', () => {
   const s = hunted([kill(3)]); assert.equal(s.get().screen, 'OUTACT');
   assert.deepEqual(dawnLines({ ...s.get().game }), ['dawn', 'dead_4']);

@@ -71,7 +71,7 @@ export function sanitizeState(raw) {
     // 舊版存檔沒有的欄位補成空的
     const list = (a) => (Array.isArray(a) ? a : []);
     return ok ? { v: 1, screen: raw.screen, game: {
-      ...g, mode: modeOf(g.mode).id, extras: list(g.extras), angles: G.validAngles(g.angles, n), log: list(g.log), dayLog: list(g.dayLog), outLog: list(g.outLog),
+      ...g, mode: modeOf(g.mode).id, extras: list(g.extras), angles: G.validAngles(g.angles, n), log: list(g.log), dayLog: list(g.dayLog), outLog: list(g.outLog), paces: Object.fromEntries(G.ROLES.map((r) => [r, list(g.paces?.[r]).filter(Number.isFinite)]).filter(([, a]) => a.length)),
     } } : initialState();
   } catch {
     return initialState();
@@ -148,6 +148,7 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
       angles: G.validAngles(angles, players.length),
       dealing: { index: 0, seen: players.map(() => false) },
       round: 0, // 第幾晚（第幾天）
+      paces: {}, // 每個角色每晚花了多久（毫秒）
       used: [], // 整局只能用一次的，用掉就記在這裡：'角色:效果'
       night: null,
       dawn: null,
@@ -222,9 +223,13 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
       }, false);
     },
 
-    nightLock() {
+    /** 這個角色做完了。ms：他花了多久，出局後假裝用；null 是不用記。 */
+    nightLock(ms = null) {
       need('NIGHT');
-      edit((g) => { g.night.accepting = false; }, false);
+      edit((g) => {
+        g.night.accepting = false;
+        if (ms !== null) g.paces[g.night.phase] = [...(g.paces[g.night.phase] || []), ms];
+      }, false);
     },
 
     /** 登記一個效果。target 是 null 就是收回（只有可以一直改的角色能收回）。 */

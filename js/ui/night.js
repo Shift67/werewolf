@@ -1,7 +1,8 @@
 // NIGHT 晚上：主持人喊誰，誰就睜眼點平板。
 //
 // 保密的硬性規定（不要隨便改）：
-// - 什麼時候播什麼、畫面什麼時候開闔，全部由 js/night.js 的時間表決定，和角色有沒有活著、做完了沒有無關。
+// - 什麼時候播什麼、畫面什麼時候開闔，由 js/night.js 的時間表決定。做完按按鈕（done）就提早換人。
+// - 出局的角色沒有人按，用 fakePace 假裝做一段時間，不能跑滿時間，也不能馬上結束。
 // - 這個檔案不能呼叫 playSound、vibrate，也不能在 console 印任何東西。
 // - 換角色之前先把 DOM 清掉，不是蓋住。中斷時也是立刻清掉。
 // - 每個角色的畫面寫在 js/roles/，同樣要守規矩：同一種情況以外的提示不能出現，兩種答案的版面、顏色要一樣。
@@ -10,12 +11,11 @@ import { h, hush, setStage } from './dom.js';
 import { roleArt } from './roleart.js';
 import { createLid } from './lid.js';
 import { createCaption } from './caption.js';
-import { createNightRunner, planNight } from '../night.js';
+import { createNightRunner, fakePace, planNight } from '../night.js';
 import { playLine, stopVoice, lineMs, setForced } from '../voice.js';
-import { startAmbient, stopAmbient } from '../audio.js';
 import { afterPaint } from '../device.js';
 import { HOLD_MS, NIGHT_GAP_DEG, TAP_GUARD_MS } from '../config.js';
-import { ROLE, isWolfSide, num, nightPhases, spreadAngles, facing } from '../game.js';
+import { ROLE, isSafeNight, isWolfSide, num, nightPhases, spreadAngles, facing } from '../game.js';
 
 export function mount(root, ctx, state, { from = 'intro' } = {}) {
   const game = () => ctx.store.get().game;
@@ -32,6 +32,8 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
   let fit = null; // 中間的字縮放到放得下
   let countdown = null; // { bar, from, ms }
   let raf = 0;
+  let openedAt = 0; // 這個角色什麼時候睜眼
+  let fake = 0; // 出局的角色假裝做完的計時
 
   // ---------- 圓桌 ----------
   function board(phase) {
@@ -107,16 +109,37 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
     const alive = game().players.some((p) => p.role === phase && p.alive);
     const redraw = () => refresh?.();
     const act = (type, target) => { ctx.actions.nightAct(type, target); redraw(); };
-    refresh = () => b.paint(alive ? ROLE[phase].night.view({ g: game(), ui, act, redraw }) : { lines: ['無人行動'] });
+    refresh = () => b.paint(alive ? ROLE[phase].night.view({ g: game(), ui, act, redraw, done: finish }) : { lines: ['無人行動'] });
     lid.el.replaceChildren(h('div', { class: 'night' },
       h('div', { class: 'night-time', 'aria-hidden': 'true' }, bar), b.el));
     countdown = { bar, from: null, ms: 0 };
     locked = false;
     fit = () => b.fit();
     refresh();
+    openedAt = performance.now();
+    if (!alive) {
+      const full = plan.find((e) => e.type === 'lock' && e.phase === phase).at - plan.find((e) => e.type === 'open' && e.phase === phase).at;
+      fake = setTimeout(finish, fakePace(game().paces[phase], full));
+    }
+  }
+
+  /** 做完了：不用等時間跑完，直接閉眼換下一個。 */
+  function finish() {
+    if (!locked) runner.skip('lock');
+  }
+
+  function lock(phase) {
+    locked = true;
+    clearTimeout(fake);
+    const g = game();
+    const real = g.players.some((p) => p.role === phase && p.alive) && !isSafeNight(g.rules, g.round);
+    ctx.actions.nightLock(real ? Math.round(performance.now() - openedAt) : null);
+    lid.close();
+    hold.classList.remove('is-on');
   }
 
   function clear() {
+    clearTimeout(fake);
     locked = true;
     refresh = null;
     fit = null;
@@ -150,7 +173,7 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
     else if (e.type === 'say') playLine(e.line);
     else if (e.type === 'open') { build(e.phase); lid.open(); hold.classList.add('is-on'); }
     else if (e.type === 'count') Object.assign(countdown, { from: at, ms: e.ms });
-    else if (e.type === 'lock') { locked = true; ctx.actions.nightLock(); lid.close(); hold.classList.remove('is-on'); }
+    else if (e.type === 'lock') lock(e.phase);
     else if (e.type === 'clear') clear();
     else if (e.type === 'black') cap.clear();
     else if (e.type === 'end') {
@@ -160,8 +183,9 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
   }
 
   const phases = nightPhases(g0);
+  const plan = planNight(g0, phases, lineMs, from);
   const runner = createNightRunner({
-    plan: planNight(g0, phases, lineMs, from),
+    plan,
     onStall: () => ctx.interrupt(),
     // 萬一有一步出錯，照樣走下一步，不能讓大家閉著眼睛一直等
     onEvent(e, at) { try { step(e, at); } catch (error) { hush(error); } },
@@ -175,7 +199,6 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
   };
 
   setForced(true);
-  startAmbient();
   // 天黑：前一個畫面從上下兩邊闔起來。中斷回來的話本來就是黑的。
   const prev = ctx.takePrevious();
   if (prev) {
@@ -200,7 +223,6 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
       stopVoice();
-      stopAmbient();
       setForced(false);
       cap.destroy();
       clear();

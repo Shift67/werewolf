@@ -1,4 +1,4 @@
-// 狼人：每晚選一個人。選了可以改，時間到才算；不選就是空刀。
+// 狼人：每晚選一個人。選好按確定，或時間到就算；不選就是空刀。
 
 import { aliveIds, isSafeNight, num, targetOf } from '../effects.js';
 
@@ -16,7 +16,7 @@ export default {
     close: '狼人請閉眼。',
     is: '他的身分是狼人。',
   },
-  notes: { night: ['狼人不選人就是空刀。選了可以改，時間到才算。'] },
+  notes: { night: ['狼人不選人就是空刀。選好按確定就換下一個。'] },
   safeNote: '狼人只認同伴',
 
   night: {
@@ -25,18 +25,18 @@ export default {
     revisable: true,
     /** 可以選誰：所有存活的人，包含自己和同伴。 */
     options: (g) => ({ kill: isSafeNight(g.rules, g.round) ? [] : aliveIds(g.players) }),
-    view({ g, act }) {
+    view({ g, act, done }) {
       if (isSafeNight(g.rules, g.round)) {
         const alone = g.players.filter((p) => p.role === 'wolf').length === 1;
-        return { lines: ['第一晚不殺人', alone ? '這局只有你一個狼人' : '認一下同伴'] };
+        return { lines: ['第一晚不殺人', alone ? '這局只有你一個狼人' : '認一下同伴'], actions: [['好了', done]] };
       }
       const t = targetOf(g.night, 'kill');
       return {
         choices: this.options(g).kill,
         selected: t,
         onPick: (id) => act('kill', id),
-        lines: t == null ? ['選一個人', '不選就是空刀'] : [`${num(t)} 號`, '可以改，時間到才算'],
-        actions: t == null ? [] : [['改成空刀', () => act('kill', null), true]],
+        lines: t == null ? ['選一個人', '不選就是空刀'] : [`${num(t)} 號`, '大家都同意就按確定'],
+        actions: t == null ? [['空刀', done, true]] : [['確定', done], ['取消', () => act('kill', null), true]],
       };
     },
     story(g, night) {

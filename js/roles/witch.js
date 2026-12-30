@@ -48,12 +48,12 @@ export default {
       const v = look(g);
       return { save: v.canSave ? [v.victim] : [], poison: v.poisonChoices };
     },
-    view({ g, ui, act, redraw }) {
+    view({ g, ui, act, redraw, done }) {
       const v = look(g);
       const poison = targetOf(g.night, 'poison');
-      if (v.safe) return { lines: ['第一晚不殺人', '今晚不能用藥'] };
-      if (targetOf(g.night, 'save') != null) return { lines: ['已經用了解藥'] };
-      if (poison != null) return { selected: poison, lines: [`已經對 ${num(poison)} 號下毒`] };
+      if (v.safe) return { lines: ['第一晚不殺人', '今晚不能用藥'], actions: [['好了', done]] };
+      if (targetOf(g.night, 'save') != null) return { lines: ['已經用了解藥'], actions: [['好了', done]] };
+      if (poison != null) return { selected: poison, lines: [`已經對 ${num(poison)} 號下毒`], actions: [['好了', done]] };
       const onPick = (id) => { ui.pick = id; redraw(); };
       if (ui.pick != null) {
         return {
@@ -77,7 +77,8 @@ export default {
         choices: v.poisonChoices,
         onPick,
         lines,
-        actions: v.canSave ? [[`救 ${num(v.victim)} 號`, () => act('save', v.victim)]] : [],
+        actions: [...(v.canSave ? [[`救 ${num(v.victim)} 號`, () => act('save', v.victim)]] : []),
+          v.canSave || canPoison ? ['不用藥', done, true] : ['好了', done]],
       };
     },
     story(g, night) {

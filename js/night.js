@@ -1,9 +1,10 @@
 // 晚上流程的狀態機。不碰 DOM、不碰聲音，只決定「第幾毫秒發生什麼事」。
 //
-// 保密的關鍵：時間表只由「今晚叫哪些角色、每句語音多長、設定的秒數」決定，
-// 完全不看角色是不是活著、做完了沒有。不要在這裡加任何會提早結束或拖長的條件。
+// 時間表是「最多等多久」。做完按按鈕會提早換人（runner.skip）。
+// 保密的關鍵：出局的角色沒有人按，要用 fakePace 假裝有人做完，不能每次都跑滿，也不能馬上結束。
+// 除此之外，時間表不看角色活著沒有。
 
-import { NIGHT_SETTLE_MS, BLACK_MS, WARN_SECONDS, LID_MS, STALL_MS } from './config.js';
+import { FAKE_MIN_MS, FAKE_MAX_MS, PACE_FLOOR_MS, NIGHT_SETTLE_MS, BLACK_MS, WARN_SECONDS, LID_MS, STALL_MS } from './config.js';
 import { ROLE, isSafeNight } from './game.js';
 
 /** 每個階段要念的句子。有寫「第一晚不殺人」專用台詞（open_safe）的角色才換句子。 */
@@ -67,6 +68,16 @@ export function planNight(game, phases, lineMs, from = 'intro') {
 }
 
 /**
+ * 出局的角色要假裝做多久（毫秒，從睜眼算起）。
+ * past：他還活著的時候每晚花多久。挑一晚，再隨機快慢一點，聽起來才像同一個人。
+ */
+export function fakePace(past = [], full = Infinity, rnd = Math.random) {
+  const ms = past.length ? past[Math.floor(rnd() * past.length)] * (0.8 + rnd() * 0.45)
+    : FAKE_MIN_MS + rnd() * (FAKE_MAX_MS - FAKE_MIN_MS);
+  return Math.min(full, Math.max(PACE_FLOOR_MS, ms));
+}
+
+/**
  * 照時間表執行。用時間戳判斷，不累加，所以計時器晚一點醒來也不會越差越多。
  * onEvent(e, startedAt)；onStall：計時突然停住很久（例如鎖螢幕），由外面決定怎麼中斷。
  */
@@ -102,5 +113,15 @@ export function createNightRunner({
   return {
     start() { running = true; t0 = now(); last = t0; i = 0; tick(); },
     stop,
+    /** 直接跳到下一個這種事件，後面的時間跟著提早。 */
+    skip(type) {
+      const j = plan.findIndex((e, k) => k >= i && e.type === type);
+      if (!running || j < 0) return;
+      clearTimer(timer);
+      last = now();
+      t0 = last - plan[j].at;
+      i = j;
+      tick();
+    },
   };
 }

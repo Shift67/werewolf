@@ -1,13 +1,13 @@
-// 聲音的底層：一個共用的 AudioContext、白天的短音效、晚上的環境音。
+// 聲音的底層：一個共用的 AudioContext、白天的短音效。
 // iOS 要使用者先互動才能出聲，所以每個「開始」「繼續」「試聽」按鈕都會呼叫 initAudio。
 // 晚上點螢幕一律不出聲：晚上的畫面不能呼叫 playSound。
 
-import { AMBIENT_VOLUME, AMBIENT_CUTOFF, TAP_VOLUME } from './config.js';
+import { TAP_VOLUME } from './config.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const Context = () => globalThis.AudioContext || globalThis.webkitAudioContext;
 
-let ac = null; // 遊戲用：主持人、音效、環境音
+let ac = null; // 遊戲用：主持人、音效
 let tapAc = null; // 遊戲還沒開始時，首頁點按鈕用的
 let muted = false;
 let onInterrupt = null;
@@ -84,44 +84,6 @@ export async function wakeAudio() {
   if (ac.state === 'running') return true;
   await Promise.race([ac.resume().catch(() => {}), wait(800)]);
   return ac.state === 'running';
-}
-
-// ---------- 環境音 ----------
-let ambient = null;
-
-/** 整個晚上一層小聲的沙沙聲，音量固定，和有沒有人操作無關。 */
-export function startAmbient() {
-  stopAmbient();
-  try {
-    if (!ac) return;
-    const len = ac.sampleRate * 5;
-    const buf = ac.createBuffer(1, len, ac.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1; // 只是雜訊，和發身分無關
-    const src = ac.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
-    const lp = ac.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = AMBIENT_CUTOFF;
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0, ac.currentTime);
-    g.gain.linearRampToValueAtTime(AMBIENT_VOLUME, ac.currentTime + 1);
-    src.connect(lp);
-    lp.connect(g);
-    g.connect(ac.destination);
-    src.start();
-    ambient = { src, g };
-  } catch {
-    ambient = null;
-  }
-}
-
-export function stopAmbient() {
-  const a = ambient;
-  ambient = null;
-  if (!a) return;
-  try { a.src.stop(); a.g.disconnect(); } catch { /* 略過 */ }
 }
 
 // ---------- 白天的短音效 ----------

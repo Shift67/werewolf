@@ -33,7 +33,7 @@ export const RULES = [
     id: 'speed',
     type: 'choice',
     title: '晚上速度',
-    desc: '每個角色睜眼多久。時間固定，做完了也會等到時間到。',
+    desc: '每個角色最多睜眼多久。做完按按鈕就換下一個，不用等。',
     options: [{ label: '標準', value: 'normal' }, { label: '快', value: 'fast' }],
     value: 'normal',
     off: 'normal',

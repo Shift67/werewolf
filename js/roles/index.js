@@ -13,7 +13,7 @@
 //     order      第幾個睜眼，數字小的先
 //     seconds    睜眼幾秒 { normal, fast }，不要低於 8
 //     options(g) 現在可以做什麼：{ 效果: [可以選的 id] }。畫面和存檔都用它把關
-//     view({ g, ui, act, redraw }) 自己的畫面：{ choices, selected, onPick, lines, actions }
+//     view({ g, ui, act, redraw, done }) 自己的畫面：{ choices, selected, onPick, lines, actions }，done 是做完、換下一個；每種情況都要有一顆按鈕可以按到
 //     story(g, night) 結果頁那一晚寫什麼
 //     revisable  時間到之前可以改，被打斷就重選
 //     once       整局只能用一次的效果

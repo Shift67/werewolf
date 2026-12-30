@@ -112,35 +112,39 @@ async function runParts(parts) {
   return names.join('、');
 }
 
-/** 保密：馬上做完、沒操作、已出局、一直亂點，語音和時間都要一樣。guard：有守衛的局。 */
+/** 保密：馬上做完、沒操作、已出局、一直亂點，叫的順序都一樣、都不出聲；出局的要像有人在做。guard：有守衛的局。 */
 async function secret(browser, guard) {
-    const run = async (kind) => {
-      const game = guard ? now(save('WSTGVVVV', 'NIGHT', { dead: kind === '已經出局' ? [1, 2, 3] : [] }), 'intro') : nightGame('intro', {}, { dead: kind === '已經出局' ? [1, 2] : [] });
-      const p = await open(browser, { game });
-      await go(p);
-      if (kind === '馬上做完') {
-        if (guard) { await role(p, '守衛'); await p.press('.night-seat >> nth=4'); }
-        await role(p, '狼人'); await p.press('.night-seat >> nth=3');
-        await role(p, '女巫'); await p.press('.night-btn');
-        await role(p, '預言家'); await p.press('.night-seat >> nth=0'); await sleep(650); await p.press('.night-btn');
-      } else if (kind === '一直亂點') {
-        const end = Date.now() + 90000;
-        while (Date.now() < end && (await stored(p)).screen === 'NIGHT') { await p.finger([[100 + Math.random() * 620, 200 + Math.random() * 700]]).then((up) => up()); await sleep(150); }
-      }
-      await at(p, 'DAWN', 110000);
-      const say = (await p.evaluate(() => window.__say)).filter((x) => !/天亮/.test(x[1]));
-      assert.deepEqual(p.errors, []); assert.equal(await p.title(), '狼人殺'); assert.equal(p.url(), BASE);
-      const sfx = await p.evaluate(() => window.__sfx);
-      return { kind, sfx, lines: say.map((x) => x[1]), at: say.map((x) => x[0] - say[0][0]) };
-    };
-    const [a, ...rest] = await Promise.all(['馬上做完', '沒有操作', '已經出局', '一直亂點'].map(run));
-    assert.equal(a.lines.length, guard ? 13 : 10); assert.equal(a.sfx, 0, '晚上點螢幕出聲了');
-    return rest.map((x) => {
-      assert.deepEqual(x.lines, a.lines); assert.equal(x.sfx, 0, '晚上點螢幕出聲了');
-      const diff = Math.max(...x.at.map((t, i) => Math.abs(t - a.at[i])));
-      assert.ok(diff <= 200, `${x.kind} 差了 ${diff} 毫秒`);
-      return `${x.kind} 最多差 ${diff} 毫秒`;
-    }).join('、');
+  const who = guard ? ['守衛', '狼人', '女巫', '預言家'] : ['狼人', '女巫', '預言家'];
+  const run = async (kind) => {
+    const extra = kind === '已經出局' ? { dead: guard ? [1, 2, 3] : [1, 2] } : {};
+    const game = now(save(guard ? 'WSTGVVVV' : 'WSTVVVVV', 'NIGHT', extra), 'intro');
+    const p = await open(browser, { game }); await go(p);
+    const finish = (name) => p.press(`.night-btn:text-is("${name}")`);
+    if (kind === '馬上做完') {
+      if (guard) { await role(p, '守衛'); await p.press('.night-seat >> nth=4'); await sleep(200); await finish('確定'); }
+      await role(p, '狼人'); await p.press('.night-seat >> nth=3'); await sleep(200); await finish('確定');
+      await role(p, '女巫'); await p.press('.night-btn'); await sleep(1100); await finish('好了');
+      await role(p, '預言家'); await p.press('.night-seat >> nth=0'); await sleep(650); await p.press('.night-btn'); await sleep(1100); await finish('好了');
+    } else if (kind === '一直亂點') {
+      const end = Date.now() + 90000;
+      while (Date.now() < end && (await stored(p)).screen === 'NIGHT') { await p.finger([[100 + Math.random() * 620, 200 + Math.random() * 700]]).then((up) => up()); await sleep(150); }
+    }
+    await at(p, 'DAWN', 110000);
+    const say = (await p.evaluate(() => window.__say)).filter((x) => !/天亮|還有五秒/.test(x[1]));
+    assert.deepEqual(p.errors, []); assert.equal(await p.title(), '狼人殺'); assert.equal(p.url(), BASE); assert.equal(await p.evaluate(() => window.__sfx), 0, '晚上點螢幕出聲了');
+    // 每個角色從「請睜眼」到「請閉眼」幾秒
+    const took = who.map((w) => (say.find((x) => x[1] === `${w}請閉眼。`)[0] - say.find((x) => x[1].startsWith(`${w}請睜眼`))[0]) / 1000);
+    return { kind, took, lines: say.map((x) => x[1]) };
+  };
+  const all = await Promise.all(['馬上做完', '沒有操作', '已經出局', '一直亂點'].map(run));
+  const [fast, idle, dead] = all;
+  assert.equal(fast.lines.length, 1 + who.length * 2);
+  for (const x of all) assert.deepEqual(x.lines, fast.lines);
+  who.forEach((w, i) => {
+    assert.ok(fast.took[i] < idle.took[i] - 5, `${w} 做完了沒有提早換人：${fast.took[i]}`);
+    if (w !== '狼人') assert.ok(dead.took[i] >= 2.9 && dead.took[i] < 10.5, `${w} 出局後的時間不像有人在做：${dead.took[i]}`);
+  });
+  return all.map((x) => `${x.kind} ${x.took.map((t) => t.toFixed(1)).join('／')} 秒`).join('、');
 }
 
 const TESTS = {
@@ -202,7 +206,7 @@ const TESTS = {
       const all = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => look(i, size)));
       all.forEach((x, i) => {
         assert.ok(x.shut.equals(all[0].shut), `${size} 第 ${i + 1} 種身分的紙條，打開前就不一樣`);
-        assert.deepEqual(x.boxes, all[0].boxes); assert.equal(x.sub, all[0].sub); assert.equal(x.red, 0, '紙條上有紅色');
+        assert.deepEqual(x.boxes, all[0].boxes); assert.equal(x.sub, all[0].sub); assert.equal(x.red > 0, i === 0, '只有狼人的紙條有紅色');
       });
       far.push(Math.max(...all.flatMap((x) => all.map((y) => Math.hypot(...x.avg.map((v, k) => v - y.avg[k]))))));
     }

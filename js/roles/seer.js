@@ -26,16 +26,16 @@ export default {
     /** 可以查誰：其他存活的人，一晚一次。 */
     options: (g) => (targetOf(g.night, 'check') != null ? {}
       : { check: aliveIds(g.players).filter((id) => g.players[id].role !== 'seer') }),
-    view({ g, ui, act, redraw }) {
-      const done = targetOf(g.night, 'check');
+    view({ g, ui, act, redraw, done }) {
+      const seen = targetOf(g.night, 'check');
       // 兩種結果只差兩個字，版面、顏色、停留時間都一樣
-      if (done != null) return { selected: done, lines: [`${num(done)} 號是${answer(g, done)}`] };
+      if (seen != null) return { selected: seen, lines: [`${num(seen)} 號是${answer(g, seen)}`], actions: [['好了', done]] };
       return {
         choices: this.options(g).check,
         selected: ui.pick,
         onPick: (id) => { ui.pick = id; redraw(); },
         lines: ui.pick == null ? ['選一個人'] : [`${num(ui.pick)} 號`],
-        actions: ui.pick == null ? [] : [['查驗', () => act('check', ui.pick)]],
+        actions: ui.pick == null ? [['不查', done, true]] : [['查驗', () => act('check', ui.pick)]],
       };
     },
     story(g, night) {

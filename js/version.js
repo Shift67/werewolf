@@ -1,11 +1,20 @@
 // 公開版本號和更新紀錄：只寫在這裡，畫面和 CHANGELOG.md 都照這份。
 // 每次上線版本號加 0.1（v1.9 的下一版是 v1.10），最新的放最上面，每版最多 6 條。
 
-export const VERSION = '1.6';
+export const VERSION = '1.7';
 
 export const CREDIT = 'by 大鼻子哥布林';
 
 export const CHANGELOG = [
+  {
+    version: '1.7',
+    items: [
+      '晚上做完按按鈕就換下一個人，不用等時間跑完',
+      '出局的角色照樣會叫，也會像有人在做一樣停一下，聽不出來',
+      '拿掉晚上的沙沙聲',
+      '看身分時，狼人的圖改成紅色點綴',
+    ],
+  },
   {
     version: '1.6',
     items: [

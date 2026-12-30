@@ -5,13 +5,13 @@
 //   外面只寫是誰的（號碼和名字），傳錯人才看得出來。
 // - 打開後的版面也一樣：字級固定，說明都是一行、一樣多字。
 // - 不顯示同伴是誰，狼人晚上自己認。
-// - 每張圖都是黑加藍，不能因為是狼人就用紅色：旁邊的人遠遠瞄到一塊紅，就知道他是狼人。
+// - 狼人那張圖的點綴是紅色，其他是藍色（使用者要的，比較直觀）。只能出現在打開之後的那一面。
 // - 沒有 3D 翻轉：正面、背面是疊在同一位置的兩層，用 visibility 切換，背面用 clip-path 從摺痕展開。
 // - 手指放開、移出卡片、pointercancel、切到背景、視窗失焦 → 立刻蓋回（0ms）。
 
 import { h } from './dom.js';
 import { roleArt } from './roleart.js';
-import { ROLE, num } from '../game.js';
+import { ROLE, isWolfSide, num } from '../game.js';
 import { playSound } from '../audio.js';
 
 /**
@@ -19,7 +19,7 @@ import { playSound } from '../audio.js';
  * 回傳 { card, close, destroy }：card 放進畫面就可以用。
  */
 export function createNote(ctx, player, onOpen = () => {}) {
-  const back = h('div', { class: 'note-face note-back paper-grain', 'aria-hidden': 'true' },
+  const back = h('div', { class: `note-face note-back paper-grain${isWolfSide(player.role) ? ' is-wolf' : ''}`, 'aria-hidden': 'true' },
     h('span', { class: 'note-crease', 'aria-hidden': 'true' }),
     h('div', { class: 'note-content' },
       roleArt(player.role),

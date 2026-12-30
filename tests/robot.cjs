@@ -385,7 +385,7 @@ class Robot {
         const role = ID[ui.role];
         while (role !== want[turn] && role !== want[turn - 1] && this.called.has(want[turn])) { turn += 1; this.missed += 1; } // 主持人叫過了，是機器人在忙別的沒看到
         this.check(role === want[turn] || role === want[turn - 1], `現在應該叫 ${want[turn]}，畫面是 ${role}`);
-        if (role === want[turn]) { turn += 1; await this.act(role); }
+        if (role === want[turn]) { turn += 1; await this.act(role); await this.finish(role); }
       }
       await sleep(12);
     }
@@ -406,6 +406,20 @@ class Robot {
 
   /** 點號碼，看畫面有沒有選到。時間剛好到的話就沒選到，不算錯。 */
   async seat(ui, id, shown) { await this.tap(ui.seats[id]); const now = await this.look(); return now.role === ui.role && now.lines[0] === shown ? now : null; }
+
+  /** 做完按按鈕，要馬上換下一個。有時候故意不按，等時間跑完；出局的角色沒有人按。 */
+  async finish(role) {
+    if (!this.living(role) || this.rnd.chance(0.3)) return;
+    for (let i = 0; i < 40; i++) {
+      const ui = await this.look();
+      if (ID[ui.role] !== role || !ui.open) return;
+      const b = this.btn(ui, /^(確定|好了|空刀|不守|不查|不用藥)$/);
+      if (b) { this.finished = (this.finished || 0) + 1; await this.tap(b); }
+      await sleep(30);
+    }
+    const ui = await this.look();
+    this.check(ID[ui.role] !== role || !ui.open || !this.btn(ui, /^(確定|好了|空刀|不守|不查|不用藥)$/), `${role} 按了做完，卻沒有換人`);
+  }
 
   async act(role) {
     const { rnd, night } = this;
@@ -430,7 +444,7 @@ class Robot {
         if (!ui) return;
         night.guard = id;
       }
-      if (times && rnd.chance(0.1)) { await this.tap(this.btn(ui, '改成不守')); ui = await this.look(); if (ui.role === '守衛' && ui.lines[0] === '選一個人守') night.guard = null; }
+      if (times && rnd.chance(0.1)) { await this.tap(this.btn(ui, '取消')); ui = await this.look(); if (ui.role === '守衛' && ui.lines[0] === '選一個人守') night.guard = null; }
       return;
     }
 
@@ -443,7 +457,7 @@ class Robot {
         if (!ui) return;
         night.wolf = id;
       }
-      if (times && rnd.chance(0.1)) { const b = this.btn(ui, '改成空刀'); await this.tap(b); ui = await this.look(); if (ui.role === '狼人' && ui.lines[0] === '選一個人') night.wolf = null; }
+      if (times && rnd.chance(0.1)) { const b = this.btn(ui, '取消'); await this.tap(b); ui = await this.look(); if (ui.role === '狼人' && ui.lines[0] === '選一個人') night.wolf = null; }
       return;
     }
 

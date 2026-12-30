@@ -1,7 +1,7 @@
 // 視覺規則檢查：node scripts/check-style.js
 // 1. 沒有任何 3D 變形（Safari 容易出事，也是之前「詞中間出現左右相反的字」的原因）
 // 2. 漸層只有一個：紙條的摺痕
-// 3. 紅色只代表狼人：色碼只定義一次，用到的選擇器都要有 wolf，看身分的紙條一律不能用
+// 3. 紅色只代表狼人：色碼只定義一次，用到的選擇器都要有 wolf
 // 4. 只有兩種字體，各切成 core、rest 兩個檔案
 // 5. 動畫與過渡只動 transform、opacity、clip-path（外加 visibility 開關與交接畫面名字的模糊）
 
@@ -56,7 +56,6 @@ for (const [sel, body] of rules) {
   if (!body.includes('var(--wolf)')) continue;
   for (const one of sel.split(',')) {
     if (!/wolf/.test(one)) problems.push(`狼人紅用在狼人以外：${one.trim()}`);
-    if (/\.note\b/.test(one)) problems.push(`看身分的紙條不能用紅色：${one.trim()}`);
   }
 }
 for (const f of jsFiles) {

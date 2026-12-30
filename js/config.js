@@ -8,7 +8,13 @@ export const NAME_MAX = 20;
 export const NAME_MAX_WIDE = 12;
 
 // ---------- 晚上的時間 ----------
-// 每個角色睜眼幾秒寫在 js/roles/ 的角色檔案裡，從「請睜眼」那句播完開始算。
+// 每個角色睜眼幾秒寫在 js/roles/ 的角色檔案裡，從「請睜眼」那句播完開始算。這是最多等多久，做完按按鈕就會提早換人。
+
+// 出局的角色沒有人會按「完成」，要假裝有人在做事，不然太久就知道他出局了（毫秒）。
+// 平常照這個角色之前花的時間抓，還沒有紀錄時用 FAKE_MIN_MS 到 FAKE_MAX_MS 隨機。PACE_FLOOR_MS 是最短。
+export const FAKE_MIN_MS = 5000;
+export const FAKE_MAX_MS = 10000;
+export const PACE_FLOOR_MS = 3000;
 
 // 剩幾秒時播「還有五秒」。改這個數字要連台詞一起改。
 export const WARN_SECONDS = 5;
@@ -32,12 +38,6 @@ export const HOLD_MS = 1000;
 // ---------- 聲音 ----------
 // 主持人音量，0 到 1。調低會變小聲；1 是檔案原本的音量。
 export const VOICE_VOLUME = 1;
-
-// 晚上環境音的音量，0 到 1。調高：更能蓋住手指點玻璃的聲音，但主持人比較不清楚。
-export const AMBIENT_VOLUME = 0.1;
-
-// 環境音的明亮度（Hz）。調高：像雨聲，比較能蓋住清脆的點擊聲。調低：像遠處的風，比較悶。
-export const AMBIENT_CUTOFF = 3000;
 
 // 白天連續播兩句時，中間停多久（毫秒）。調高：念得比較從容。
 export const LINE_GAP_MS = 250;
