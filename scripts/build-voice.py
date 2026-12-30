@@ -28,7 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "audio")
 TARGET_LUFS = -17.0  # 每句的響度。調高（例如 -14）會更大聲但容易破音，調低會變小聲
 MAX_TOTAL = 3 * 1024 * 1024
-TRIES = 60  # 一句最多試幾次
+TRIES = 120  # 一句最多試幾次
 
 
 def load():
@@ -61,12 +61,12 @@ def polish(src, dest):
 
 
 async def fetch(data, text, dest, tries, gate):
-    """服務偶爾會在送聲音之前斷線，所以每次只等 8 秒，失敗就再試。成功回傳 True。"""
+    """服務偶爾會在送聲音之前斷線，所以成功時通常 3 秒內就好，每次只等 4 秒，失敗就再試。成功回傳 True。"""
     import edge_tts
     for _ in range(tries):
         try:
             async with gate:
-                await asyncio.wait_for(edge_tts.Communicate(text, data["voice"], rate=data["rate"]).save(dest), 8)
+                await asyncio.wait_for(edge_tts.Communicate(text, data["voice"], rate=data["rate"]).save(dest), 4)
             if os.path.getsize(dest) > 1000:
                 return True
         except Exception:
