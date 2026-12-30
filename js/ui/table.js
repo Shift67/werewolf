@@ -3,15 +3,17 @@
 
 import { h } from './dom.js';
 import { createSeatMap } from './seatmap.js';
-import { evenAngles, num } from '../game.js';
+import { num } from '../game.js';
 
-export function createTable(players) {
-  const angles = evenAngles(players.length);
+/** onMove(id, angle)：有給就可以拖動座位。 */
+export function createTable(players, onMove = null) {
+  let angles = [];
   const lead = h('p', { class: 'speak-lead' });
   const numEl = h('p', { class: 'speak-num' });
   const nameEl = h('p', { class: 'speak-name' });
-  const center = h('div', { class: 'ring-center' }, lead, numEl, nameEl);
-  const map = createSeatMap({ center: h('div', { class: 'ring-middle' }, center) });
+  const timeEl = h('p', { class: 'speak-time' });
+  const center = h('div', { class: 'ring-center' }, lead, numEl, nameEl, timeEl);
+  const map = createSeatMap({ editable: !!onMove, onMove, label: onMove ? '座位（可以拖動）' : '座位', center: h('div', { class: 'ring-middle' }, center) });
   const el = h('div', { class: 'stage describe' }, h('div', { class: 'ring' }, map.el));
   let rot = 0;
   let shown = {};
@@ -27,6 +29,7 @@ export function createTable(players) {
     lead.style.fontSize = `${Math.round(Math.min(26, Math.max(15, R * 0.14)))}px`;
     numEl.style.fontSize = `${Math.round(Math.min(120, R * (Array.from(numEl.textContent).length > 5 ? 0.3 : 0.5)))}px`;
     nameEl.style.fontSize = `${Math.round(Math.min(48, R * 0.24, (R * 1.5) / Math.ceil(len / lines)))}px`;
+    timeEl.style.fontSize = `${Math.round(Math.min(40, Math.max(18, R * 0.2)))}px`;
     const half = Math.hypot(center.offsetWidth * 0.8, center.offsetHeight) / 2;
     center.style.setProperty('--cs', String(Math.min(1, Math.round((R / half) * 1000) / 1000)));
   }
@@ -35,8 +38,9 @@ export function createTable(players) {
    * current：輪到誰（座位亮起來）；out：蓋「出局」章的人；
    * text：中間的字 { lead, main, name }，沒給 main 就寫 current 的號碼和名字。
    */
-  function set({ current = null, out = [], text = {} }) {
-    shown = { current, out, text };
+  function set({ angles: a, current = null, out = [], text = {} }) {
+    angles = a;
+    shown = { angles, current, out, text };
     map.set({ names: players.map((p) => p.name), angles, current, out, faceOut: true });
     lead.textContent = text.lead || '';
     numEl.textContent = text.main ?? (current == null ? '' : `${num(current)} 號`);
@@ -48,10 +52,19 @@ export function createTable(players) {
     fit();
   }
 
+  /** 剩幾秒。null 是不限時。 */
+  function setTime(sec) {
+    const text = sec == null ? '' : sec > 0 ? `${sec} 秒` : '時間到';
+    if (timeEl.textContent === text) return;
+    const resize = !timeEl.textContent || !text;
+    timeEl.textContent = text;
+    if (resize) fit();
+  }
+
   const onResize = () => requestAnimationFrame(() => { map.layout(); fit(); });
   window.addEventListener('resize', onResize);
   // 字型載好後大小會變，再排一次
   document.fonts?.ready?.then(() => { if (el.isConnected && shown.out) set(shown); });
 
-  return { el, set, destroy() { window.removeEventListener('resize', onResize); map.destroy(); } };
+  return { el, set, setTime, destroy() { window.removeEventListener('resize', onResize); map.destroy(); } };
 }

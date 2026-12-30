@@ -7,6 +7,7 @@ import { createLid } from './lid.js';
 import { sayLines, stopVoice } from '../voice.js';
 import { playSound } from '../audio.js';
 import { checkWinner, num } from '../game.js';
+import { createTalkTimer } from './talktimer.js';
 
 const dayLabel = (g, extra) => h('span', { class: 'round-label' }, `第 ${g.round} 天${extra ? ` · ${extra}` : ''}`);
 const outIds = (g) => g.players.filter((p) => !p.alive).map((p) => p.id);
@@ -40,10 +41,10 @@ export const dawn = {
     const lid = createLid({ light: true });
     lid.el.append(h('div', { class: 'lid-page' }, topbar(ctx, dayLabel(g)), cap.el, table.el, actions));
     root.append(lid.el);
-    table.set({ out: old, text: { main: '天亮了' } });
+    table.set({ angles: g.angles, out: old, text: { main: '天亮了' } });
     lid.open();
 
-    const paint = (text) => table.set({ out: [...old, ...shown], text });
+    const paint = (text) => table.set({ angles: g.angles, out: [...old, ...shown], text });
     sayLines(dawnLines(g), (id) => {
       if (id === 'peace') paint({ main: '平安夜' });
       const m = id.match(/^(?:dead|num)_(\d+)$/);
@@ -67,25 +68,35 @@ export const dawn = {
 };
 
 /** 輪流說話的畫面共用：一次亮一個座位，按鈕換下一位。 */
-function turns({ label, lead, lines, button, next }) {
+function turns({ label, lead, lines, button, next, timed = false }) {
   return {
     mount(root, ctx) {
       const game = () => ctx.store.get().game;
       const cap = createCaption();
-      const table = createTable(game().players);
+      const table = createTable(game().players, (id, angle) => ctx.actions.moveSeat(id, angle));
+      const timer = createTalkTimer((sec) => table.setTime(sec), () => sayLines(['timeup']));
+      let turn = -1;
       const btn = h('button', { type: 'button', class: 'btn btn-primary btn-block', onClick: () => next(ctx.actions, game()) });
-      root.append(topbar(ctx, dayLabel(game(), label)), cap.el, table.el, h('div', { class: 'actions' }, btn));
+      root.append(topbar(ctx, dayLabel(game(), label)), cap.el, table.el,
+        h('p', { class: 'ring-hint' }, '拖動名字可以調整座位'), h('div', { class: 'actions' }, btn));
+      let alive = true;
       function render(first) {
         const g = game();
         const { order, pos } = turnOf(g, ctx.store.get().screen);
-        table.set({ current: order[pos], out: outIds(g), text: { lead: lead(g) } });
+        table.set({ angles: g.angles, current: order[pos], out: outIds(g), text: { lead: lead(g) } });
         btn.textContent = button(g, pos >= order.length - 1);
-        sayLines(lines(g, order[pos], pos, first));
+        if (pos === turn) return; // 只是拖了座位，不重念、不重算時間
+        turn = pos;
+        timer.stop();
+        const sec = timed ? g.rules.talk : 0;
+        table.setTime(sec || null);
+        // 念完輪到誰才開始算，被切到背景打斷也照樣開始
+        sayLines(lines(g, order[pos], pos, first)).then(() => { if (alive && turn === pos && sec) timer.start(sec); });
       }
       render(true);
       return {
         update: () => render(false),
-        destroy() { stopVoice(); cap.destroy(); table.destroy(); },
+        destroy() { alive = false; timer.stop(); stopVoice(); cap.destroy(); table.destroy(); },
       };
     },
   };
@@ -106,6 +117,7 @@ export const words = turns({
 });
 
 export const speak = turns({
+  timed: true,
   label: '發言',
   lead: (g) => `第 ${g.speak.pos + 1} 位，共 ${g.speak.order.length} 位`,
   lines: (g, id, pos) => [pos === 0 ? `start_${num(id)}` : `turn_${num(id)}`],
@@ -114,6 +126,7 @@ export const speak = turns({
 });
 
 export const tiebreak = turns({
+  timed: true,
   label: '平票',
   lead: (g) => `平票，都是 ${g.tie.votes} 票`,
   lines: (g, id, pos, first) => [...(first && pos === 0 ? ['tie'] : []), `turn_${num(id)}`],

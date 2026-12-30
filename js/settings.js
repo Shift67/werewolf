@@ -2,8 +2,8 @@
 // 讀到任何奇怪的值都換回預設，確保 app 一定能開，舊存檔也不會壞。
 
 import { load, save } from './storage.js';
-import { MAX_PLAYERS, MIN_PLAYERS, cleanName, defaultName, preset, validateRoles } from './game.js';
-import { NIGHT_SECONDS } from './config.js';
+import { MAX_PLAYERS, MIN_PLAYERS, cleanName, defaultName, evenAngles, preset, validAngles, validateRoles } from './game.js';
+import { NIGHT_SECONDS, TALK_DEFAULT, TALK_OPTIONS } from './config.js';
 
 export function defaultSettings() {
   const count = 6;
@@ -11,7 +11,8 @@ export function defaultSettings() {
     count,
     names: Array.from({ length: MAX_PLAYERS }, (_, i) => defaultName(i)),
     wolves: preset(count).wolves,
-    rules: { reveal: false, safeFirst: preset(count).safeFirst, speed: 'normal' },
+    rules: { reveal: false, safeFirst: preset(count).safeFirst, speed: 'normal', talk: TALK_DEFAULT },
+    angles: evenAngles(count), // 每個人坐在平板的哪個方向
     muted: false, // 白天把主持人靜音
   };
 }
@@ -32,7 +33,9 @@ export function sanitizeSettings(raw) {
       reveal: bool(rules.reveal, d.rules.reveal),
       safeFirst: bool(rules.safeFirst, preset(count).safeFirst),
       speed: Object.hasOwn(NIGHT_SECONDS, rules.speed) ? rules.speed : d.rules.speed,
+      talk: TALK_OPTIONS.includes(rules.talk) ? rules.talk : d.rules.talk,
     },
+    angles: validAngles(raw.angles, count),
     muted: bool(raw.muted, d.muted),
   };
 }

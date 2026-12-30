@@ -65,5 +65,16 @@ export const FALLBACK_BASE_MS = 900;
 // 傳給下一位之前全黑多久（毫秒）。調低：下一個人可能看到殘影。
 export const BLACKOUT_MS = 600;
 
+// 發言秒數的選項，0 是不限時；第一個以外都可以改。TALK_DEFAULT 是預設值。
+// 調高：每個人講得比較完整，但一輪會很久。時間到只會提醒，不會自動換人。
+export const TALK_OPTIONS = [30, 60, 90, 0];
+export const TALK_DEFAULT = 60;
+
+// 遊戲中拖動座位時，兩個人最少要隔幾度。調高：名字比較不會疊在一起，但能拖的範圍變小。
+export const SEAT_GAP_DEG = 12;
+
+// 晚上的圓桌，兩個號碼最少隔幾度。太近的會自動推開，摸黑才不會點錯。不要低於 27（手機上會疊到）。
+export const NIGHT_GAP_DEG = 27;
+
 // 最後一票投下去後，先停多久才開票（毫秒）。這段時間還可以收回。調高：有更多時間反悔。
 export const LAST_VOTE_HOLD_MS = 1500;

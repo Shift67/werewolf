@@ -1,8 +1,10 @@
 // 端對端測試（真的瀏覽器）。先開伺服器：python3 -m http.server 8765
-// 用法：node tests/e2e.cjs <play|shots|secret|resume> [網址] [截圖資料夾]
+// 用法：node tests/e2e.cjs <play|shots|secret|resume|day|offline> [網址] [截圖資料夾]
 //   play    縮短秒數，用畫面真的玩完整局（含公開身分）
 //   shots   四種尺寸各畫面截圖，檢查有沒有文字被切掉
 //   secret  保密測試：三種情況的語音順序一樣、總長度相差不超過 0.2 秒
+//   day     發言計時、拖動座位、忘記身分、每晚紀錄
+//   offline 裝好之後斷網，還能打開並念出語音；別的遊戲的快取不能被刪
 //   resume  每個晚上階段重新整理、切到背景，都只剩「繼續」
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -20,10 +22,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** sec：把晚上秒數縮短（用來跑流程）；不給就是真的秒數。 */
 async function open(browser, { size = 'land', sec = null, game = null } = {}) {
   const [width, height] = SIZES[size];
-  const c = await browser.newContext({ viewport: { width, height }, hasTouch: true });
+  const c = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: 'block' });
   const p = await c.newPage();
   const errors = [];
-  p.on('console', (m) => { if (!(process.env.SKIP_VOICE && /404/.test(m.text()))) errors.push(`${m.type()}: ${m.text()}`); });
+  p.on('console', (m) => { if (!m.text().includes('blocked by Playwright') && !(process.env.SKIP_VOICE && /404/.test(m.text()))) errors.push(`${m.type()}: ${m.text()}`); });
   p.on('pageerror', (e) => errors.push(String(e)));
   p.on('response', (r) => { if (r.status() >= 400 && !(process.env.SKIP_VOICE && r.url().includes('/audio/'))) errors.push(`${r.status()} ${r.url()}`); });
   if (sec) {
@@ -61,7 +63,7 @@ function save(roles, screen, extra = {}) {
   const players = [...roles].map((c, id) => ({ id, name: NAMES[id], role: map[c], alive: !dead.includes(id), out: dead.includes(id) ? { by: 'wolf', round: 1 } : null }));
   const alive = players.filter((x) => x.alive).map((x) => x.id);
   return { v: 1, screen, game: {
-    id: 1, players, wolves: 1, rules: { reveal: false, safeFirst: false, speed: 'fast' },
+    id: 1, players, wolves: 1, rules: { reveal: false, safeFirst: false, speed: 'fast', talk: 60 }, angles: players.map((_, i) => (180 + (i * 360) / players.length) % 360),
     dealing: { index: players.length, seen: players.map(() => true) }, round: 2, potions: { save: true, poison: true },
     night: { phase: 'intro', accepting: false, wolfTarget: null, saved: false, poison: null, checked: null },
     dawn: { dead: [], hasWords: false }, words: { queue: alive.slice(0, 1), pos: 0, next: 'SPEAK' }, speak: { order: alive, pos: 0 },
@@ -94,7 +96,7 @@ const clipped = (p) => p.evaluate(() => {
 
 async function play(browser) {
   const p = await open(browser, { sec: 6 });
-  await p.click('summary');
+  await p.click('summary:has-text("規則")');
   await p.click('.toggle-row >> nth=0'); // 公開身分
   await p.click('text=試聽主持人');
   await p.waitForFunction(() => document.querySelector('.caption-test').textContent.includes('我是主持人'), null, { timeout: 15000 });
@@ -166,7 +168,7 @@ async function shots(browser) {
   const R = 'WSTVVWVVVV';
   const list = [
     ['1-home', null, async (p) => { }],
-    ['2-rules', null, async (p) => { await p.click('summary'); }],
+    ['2-rules', null, async (p) => { await p.click('summary:has-text("規則")'); }],
     ['3-handoff', save(R, 'DEALING', { dealing: { index: 8, seen: R.split('').map((_, i) => i < 8) } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.handoff-num'); await sleep(600); }],
     ['4-note', save(R, 'DEALING', { dealing: { index: 1, seen: R.split('').map((_, i) => i < 1) } }), async (p) => { await p.click('button:text-is("繼續")'); await p.click('.btn-light'); await p.locator('.note').hover(); await p.mouse.down(); await sleep(300); }],
     ['5-witch', save(R, 'NIGHT', { dead: [4], night: { phase: 'witch', accepting: true, wolfTarget: 8, saved: false, poison: null, checked: null } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.night-btn', { timeout: 15000 }); await sleep(900); }],
@@ -176,6 +178,9 @@ async function shots(browser) {
     ['9-vote', save(R, 'VOTING', { vote: { restrict: null, order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], ballots: [[3, '#FF6A00'], [3, '#FF2E88'], [3, '#8B3DFF'], [8, '#00B8D9'], [null]].map(([target, color], voter) => ({ voter, target, color, at: [0.3 + voter * 0.15, 0.6] })) } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.vote-stamp'); await sleep(700); }],
     ['A-verdict', save(R, 'VERDICT', { dead: [8], verdict: { kind: 'out', id: 8, votes: 6 }, rules: { reveal: true, safeFirst: false, speed: 'fast' } }), async (p) => { await p.click('button:text-is("繼續")'); await p.waitForSelector('.screen-verdict .actions:not(.is-hidden)', { timeout: 15000 }); }],
     ['B-result', { ...save(R, 'RESULT', { dead: [0, 5, 8] }) }, async (p) => { await sleep(900); }],
+    ['C-story', save(R, 'RESULT', { dead: [0, 5, 8], log: [{ round: 1, wolfTarget: 8, saved: true, poison: null, checked: 0 }, { round: 2, wolfTarget: 0, saved: false, poison: 5, checked: 3 }] }), async (p) => { await p.locator('.story').scrollIntoViewIfNeeded(); await p.evaluate(() => scrollTo(0, 1e5)); await sleep(900); }],
+    ['D-seats', null, async (p) => { await p.click('summary:has-text("座位")'); await p.locator('.seat-setup').scrollIntoViewIfNeeded(); await sleep(500); }],
+    ['E-peek', save(R, 'SPEAK'), async (p) => { await p.click('button:text-is("繼續")'); await p.click('.menu-btn'); await p.click('text=忘記身分'); await sleep(400); }],
   ];
   const jobs = Object.keys(SIZES).map(async (size) => {
     const out = [];
@@ -255,7 +260,64 @@ async function resume(browser) {
   console.log(`  通過  ${cases.length} 種中斷都只剩「繼續」，用過的藥和查驗都還在`);
 }
 
+async function day(browser) {
+  const g = save('WSTVVV', 'SPEAK'); g.game.rules.talk = 3;
+  g.game.log = [{ round: 1, wolfTarget: 3, saved: true, poison: null, checked: 0 }];
+  const p = await open(browser, { game: g });
+  await p.click('button:text-is("繼續")'); await p.waitForSelector('.screen-speak');
+  const left = () => p.textContent('.speak-time');
+  await p.waitForFunction(() => document.querySelector('.speak-time').textContent === '2 秒', null, { timeout: 15000 });
+  // 看身分的時候不算時間
+  await p.click('.menu-btn'); await p.click('text=忘記身分'); const before = await left();
+  await p.click('.peek .vote-btn >> nth=2'); await p.click('.peek .btn-light');
+  assert.equal(await p.locator('.peek .is-hidden').count(), 1);
+  await p.locator('.peek .note').hover(); await p.mouse.down();
+  assert.equal(await p.textContent('.peek .note.open .note-word'), '女巫'); await p.mouse.up();
+  assert.equal(await p.locator('.peek .note.open').count(), 0);
+  assert.equal(await left(), before);
+  await p.click('.peek .btn-primary'); await p.waitForSelector('.peek', { state: 'detached' });
+  await p.waitForFunction(() => document.querySelector('.speak-time').textContent === '時間到', null, { timeout: 8000 });
+  await p.waitForFunction(() => document.querySelector('.caption').textContent === '時間到。');
+  assert.equal((await p.state()).game.speak.pos, 0, '時間到不會自動換人');
+  // 切到背景：看身分整個收掉
+  await p.click('.menu-btn'); await p.click('text=忘記身分');
+  await p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__vis }); window.__vis = 'hidden'; document.dispatchEvent(new Event('visibilitychange')); window.__vis = 'visible'; });
+  assert.equal(await p.locator('.peek').count(), 0);
+  // 拖動座位
+  const drag = async (sel, dx, dy) => { const b = await p.locator(sel).boundingBox(); const x = b.x + b.width / 2; const y = b.y + b.height / 2; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx / 2, y + dy / 2); await p.mouse.move(x + dx, y + dy); await p.mouse.up(); };
+  await drag('.seat >> nth=0 >> .seat-tag', 70, 0);
+  const st = (await p.state()).game; assert.ok(st.angles[0] < 178 && st.angles[0] > 130, String(st.angles[0])); assert.equal(st.speak.pos, 0);
+  await p.click('text=下一位'); assert.equal((await p.state()).game.speak.pos, 1);
+  await p.click('.menu-btn'); await p.click('text=結束這局'); await p.click('.dialog .btn-primary');
+  assert.ok((await p.textContent('.story')).includes('救了 4 號')); assert.ok((await p.textContent('.story')).includes('查 1 號，是狼人'));
+  // 首頁拖過別人：號碼跟著換，名字不會不見
+  await p.click('text=回設定'); await p.click('summary:has-text("座位")'); await p.locator('.seat-setup').scrollIntoViewIfNeeded();
+  const c = await p.locator('.seat-setup').boundingBox(); const two = await p.locator('.seat >> nth=1 >> .seat-tag').boundingBox();
+  await p.mouse.move(two.x + two.width / 2, two.y + two.height / 2); await p.mouse.down(); await p.mouse.move(c.x + c.width / 2, c.y + 60); await p.mouse.move(c.x + c.width / 2 + 40, c.y + 60); await p.mouse.up();
+  const names = await p.evaluate(() => JSON.parse(localStorage.getItem('werewolf.settings')).names.slice(0, 6));
+  assert.deepEqual(names.slice().sort(), ['玩家 1', '玩家 2', '玩家 3', '玩家 4', '玩家 5', '玩家 6']); assert.equal(names[0], '玩家 1'); assert.notEqual(names[1], '玩家 2');
+  assert.deepEqual(p.errors, []);
+  console.log('  通過  發言計時、忘記身分、拖動座位、每晚紀錄');
+}
+
+async function offline(browser) {
+  const c = await browser.newContext(); const p = await c.newPage(); const errors = [];
+  p.on('pageerror', (e) => errors.push(String(e)));
+  await p.goto(BASE);
+  await p.evaluate(async () => { await caches.open('who-is-undercover-v13'); await caches.open('werewolf-v0.9'); });
+  await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 });
+  const r = await p.evaluate(async () => { const keys = await caches.keys(); const mine = keys.find((k) => k.startsWith('werewolf-v1')); return { keys, n: (await (await caches.open(mine)).keys()).filter((q) => q.url.endsWith('.mp3')).length }; });
+  assert.ok(r.keys.includes('who-is-undercover-v13'), '不能刪別的遊戲的快取'); assert.equal(r.n, 76);
+  await c.setOffline(true); await p.reload();
+  p.on('console', (m) => errors.push(m.text()));
+  await p.click('summary:has-text("規則")'); await p.click('text=試聽主持人');
+  await p.waitForFunction(() => document.querySelector('.caption-test').textContent.includes('我是主持人'), null, { timeout: 15000 });
+  await p.click('.start-bar .btn'); await p.waitForSelector('.handoff-num', { timeout: 15000 });
+  assert.deepEqual(errors, []);
+  console.log(`  通過  斷網後可以打開並開始，語音 ${r.n} 句都在快取裡`);
+}
+
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
-  try { await { play, shots, secret, resume }[MODE](browser); } catch (e) { console.log(`  失敗  ${MODE}`, e.message); process.exitCode = 1; } finally { await browser.close(); }
+  try { await { play, shots, secret, resume, day, offline }[MODE](browser); } catch (e) { console.log(`  失敗  ${MODE}`, e.message); process.exitCode = 1; } finally { await browser.close(); }
 })();

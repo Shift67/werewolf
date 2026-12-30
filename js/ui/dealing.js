@@ -12,7 +12,7 @@ import { createNote } from './note.js';
 import { createCaption } from './caption.js';
 import { sayLines, stopVoice } from '../voice.js';
 import { BLACKOUT_MS } from '../config.js';
-import { num, evenAngles } from '../game.js';
+import { num } from '../game.js';
 
 export function mount(root, ctx) {
   let mode = 'handoff'; // 'handoff' | 'look' | 'black'
@@ -69,7 +69,7 @@ export function mount(root, ctx) {
         h('p', { class: 'handoff-lead' }, '把平板交給'),
         h('p', { class: 'handoff-num' }, `${num(i)} 號`),
         nameEl,
-        seatDots(evenAngles(g.players.length), i)),
+        seatDots(g.angles, i)),
       h('div', { class: 'actions' },
         h('button', {
           type: 'button',

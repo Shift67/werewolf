@@ -1,5 +1,5 @@
 // 檢查版本號和更新紀錄：CHANGELOG.md 要跟 js/version.js 一致，署名不能被改。
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { VERSION, CREDIT, CHANGELOG } from '../js/version.js';
 
 const fail = (m) => { console.error(m); process.exit(1); };
@@ -16,7 +16,13 @@ for (const line of md.split('\n')) {
   else if (line.startsWith('- ') && parsed.length) parsed.at(-1).items.push(line.slice(2).trim());
 }
 if (JSON.stringify(parsed) !== JSON.stringify(CHANGELOG)) fail('CHANGELOG.md 和畫面上的更新紀錄不一致');
-// 離線快取是階段二才有；有 sw.js 之後，它的版本要跟著每次上線一起更新
-const sw = new URL('../sw.js', import.meta.url);
-if (existsSync(sw) && !readFileSync(sw, 'utf8').includes(`werewolf-v${VERSION}`)) fail('sw.js 的快取版本沒有更新');
+// 離線快取：版本要一致，每個程式檔都要列進去
+const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+if (!sw.includes(`'werewolf-v${VERSION}'`)) fail('sw.js 的快取版本沒有更新');
+for (const dir of ['js', 'js/ui']) {
+  for (const f of readdirSync(new URL(`../${dir}/`, import.meta.url)).filter((x) => x.endsWith('.js'))) {
+    if (!sw.includes(`'./${dir}/${f}'`)) fail(`sw.js 沒有快取 ${dir}/${f}`);
+  }
+}
+for (const [, f] of sw.matchAll(/'\.\/([^'$]+\.\w+)'/g)) if (!existsSync(new URL(`../${f}`, import.meta.url))) fail(`sw.js 列了不存在的檔案 ${f}`);
 console.log(`版本 v${VERSION}，更新紀錄一致，署名正確`);

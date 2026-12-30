@@ -3,10 +3,12 @@
 import { credit } from './credit.js';
 import { h } from './dom.js';
 import { createCaption } from './caption.js';
+import { createSeatMap } from './seatmap.js';
+import { TALK_OPTIONS } from '../config.js';
 import { sayLines, stopVoice, setForced } from '../voice.js';
 import {
   MIN_PLAYERS, MAX_PLAYERS, NAME_MAX, ROLES, ROLE_LABEL, cleanName, fillEmptyName, preset, maxWolves,
-  roleCounts, validateRoles, validateNames,
+  roleCounts, validateRoles, validateNames, evenAngles, normAngle, ringOrder,
 } from '../game.js';
 
 const CURTAIN_MS = 180;
@@ -92,12 +94,45 @@ export function mount(root, ctx) {
 
   const namesList = h('ol', { class: 'names' });
 
+  // ---------- 座位 ----------
+  // 平板平放在桌子中間，把每個人拖到實際坐的方向。拖過別人，號碼會跟著改，永遠是順時針。
+  const seatMap = createSeatMap({
+    editable: true,
+    label: '座位（拖動調整每個人坐的位置）',
+    center: h('p', { class: 'seat-note' }, '平板'),
+    onMove: (i, angle) => {
+      const angles = s.angles.slice();
+      angles[i] = normAngle(angle);
+      const order = ringOrder(angles);
+      const vis = visibleNames();
+      s.names = [...order.map((k) => vis[k]), ...s.names.slice(s.count)];
+      s.angles = order.map((k) => angles[k]);
+      save();
+      renderNames();
+      refresh();
+    },
+  });
+  const seats = h('details', { class: 'fold' },
+    h('summary', { class: 'fold-summary' }, h('span', null, '座位')),
+    h('div', { class: 'fold-body' },
+      h('p', { class: 'field-hint' }, '沒有平均坐開的話，把名字拖到實際坐的位置。'),
+      h('div', { class: 'seat-setup' }, seatMap.el)));
+
+  function paintSeats() {
+    seatMap.set({
+      names: visibleNames().map((n, i) => cleanName(n) || fillEmptyName(visibleNames(), i)),
+      angles: s.angles,
+      faceOut: true,
+    });
+  }
+
   function visibleNames() {
     return s.names.slice(0, s.count);
   }
 
   function setCount(n) {
     s.count = n;
+    s.angles = evenAngles(n); // 人數變了，重新平均排一圈
     // 加回來的名字如果跟現有的撞名，換成預設名
     const vis = visibleNames();
     for (let i = 0; i < vis.length; i++) {
@@ -293,6 +328,16 @@ export function mount(root, ctx) {
           value: s.rules.speed,
           onChange: (v) => { s.rules.speed = v; save(); },
         })),
+      h('div', { class: 'rule-block' },
+        h('div', { class: 'toggle-text' },
+          h('span', { class: 'toggle-title' }, '發言時間'),
+          h('span', { class: 'toggle-desc' }, '時間到會提醒，不會自動換人。')),
+        segmented({
+          label: '發言時間',
+          options: TALK_OPTIONS.map((v) => ({ label: v ? `${v} 秒` : '不限時', value: v })),
+          value: s.rules.talk,
+          onChange: (v) => { s.rules.talk = v; save(); },
+        })),
       h('div', { class: 'test-voice' }, testBtn, cap.el)));
 
   // ---------- 開始 ----------
@@ -349,6 +394,7 @@ export function mount(root, ctx) {
       const dupEarlier = vis[i] && vis.lastIndexOf(vis[i]) !== i;
       inp.classList.toggle('is-dup', !!(dup || dupEarlier));
     });
+    paintSeats();
     const ok = check();
     startBtn.disabled = !ok.ok;
     reason.textContent = ok.reason;
@@ -362,7 +408,7 @@ export function mount(root, ctx) {
         countStepper.el,
         h('p', { class: 'field-hint' }, '照實際坐的位置，順時針排好。主持人只念號碼。'),
         namesList),
-      h('section', { class: 'section section-last' }, rules),
+      h('section', { class: 'section section-last' }, seats, rules),
       credit()),
     h('footer', { class: 'start-bar' }, reason, startBtn));
 
@@ -372,6 +418,7 @@ export function mount(root, ctx) {
   return {
     destroy: () => {
       cap.destroy();
+      seatMap.destroy();
       stopVoice();
       window.removeEventListener('resize', fitAllNames);
     },

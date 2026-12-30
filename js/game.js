@@ -137,6 +137,52 @@ export function evenAngles(n) {
   return Array.from({ length: n }, (_, i) => normAngle(180 + (i * 360) / n));
 }
 
+/**
+ * 從第 1 位開始，依角度順時針排出順序（索引）。首頁拖動座位後用它重新編號，第 1 位永遠是第 1 位。
+ */
+export function ringOrder(angles) {
+  const key = (i) => normAngle(angles[i] - angles[0]);
+  return angles.map((a, i) => i).sort((x, y) => key(x) - key(y) || x - y);
+}
+
+/** 遊戲中拖動一個人：號碼不能變，所以只能在左右兩個鄰座之間移動。 */
+export function clampSeat(angles, id, angle, gap) {
+  const n = angles.length;
+  const prev = angles[(id + n - 1) % n];
+  const span = normAngle(angles[(id + 1) % n] - prev) || 360;
+  if (span <= gap * 2) return normAngle(prev + span / 2);
+  let d = normAngle(angle - prev);
+  if (d > span) d = d - span < 360 - d ? span : 0; // 拖過頭了，停在比較近的那一邊
+  return normAngle(prev + Math.min(span - gap, Math.max(gap, d)));
+}
+
+/** 太近的人往兩邊推開（順序不變），晚上的號碼才不會疊在一起。angles 要照順時針排好。 */
+export function spreadAngles(angles, minGap) {
+  const n = angles.length;
+  const gap = Math.min(minGap, 360 / n);
+  const pos = angles.map((a) => normAngle(a - angles[0]));
+  for (let round = 0; round < 500; round++) {
+    let moved = false;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const d = (j === 0 ? pos[0] + 360 : pos[j]) - pos[i];
+      if (d < gap - 0.05) {
+        pos[i] -= (gap - d) / 2;
+        pos[j] += (gap - d) / 2;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  return pos.map((p) => normAngle(p + angles[0]));
+}
+
+/** 存檔或設定裡的座位角度，壞掉或沒有（舊存檔）就平均排開。 */
+export function validAngles(angles, n) {
+  return Array.isArray(angles) && angles.length === n && angles.every(Number.isFinite)
+    ? angles.map(normAngle) : evenAngles(n);
+}
+
 export function alivePlayers(players) {
   return players.filter((p) => p.alive);
 }
@@ -236,6 +282,27 @@ export function eliminate(players, deaths, round) {
     const d = deaths.find((x) => x.id === p.id);
     return d ? { ...p, alive: false, out: { by: d.by, round } } : p;
   });
+}
+
+/** 結果頁的每晚紀錄。entry 是 log 的一筆，回傳三句話。 */
+export function nightStory(game, entry) {
+  const { round, wolfTarget, saved, poison, checked } = entry;
+  // 出局的那一晚還有行動，之後才沒有
+  const acting = (role) => game.players.some((p) => p.role === role && (p.alive || p.out.round >= round));
+  const safe = isSafeNight(game.rules, round);
+  let witch = '沒有用藥';
+  if (!acting(WITCH)) witch = '已出局';
+  else if (safe) witch = '不能用藥';
+  else if (saved) witch = `救了 ${num(wolfTarget)} 號`;
+  else if (poison != null) witch = `毒了 ${num(poison)} 號`;
+  let seer = '沒有查驗';
+  if (!acting(SEER)) seer = '已出局';
+  else if (checked != null) seer = `查 ${num(checked)} 號，是${game.players[checked].role === WOLF ? '狼人' : '好人'}`;
+  return [
+    [ROLE_LABEL[WOLF], safe ? '第一晚不殺人' : wolfTarget == null ? '空刀' : `選了 ${num(wolfTarget)} 號`],
+    [ROLE_LABEL[WITCH], witch],
+    [ROLE_LABEL[SEER], seer],
+  ];
 }
 
 /** 今晚要叫哪些角色。公開身分、而且大家已經看到他出局的角色才跳過。 */

@@ -1,10 +1,10 @@
-// RESULT 結果：哪邊贏、每個人的身分和怎麼出局。
+// RESULT 結果：哪邊贏、每個人的身分和怎麼出局、每晚誰做了什麼。
 // 「同一批人再來一局」一次點擊就重新發身分。
 
 import { h } from './dom.js';
 import { createCaption } from './caption.js';
 import { sayLines, stopVoice } from '../voice.js';
-import { ROLE_LABEL, isWinner, num } from '../game.js';
+import { ROLE_LABEL, isWinner, nightStory, num } from '../game.js';
 
 const TITLE = { good: '好人獲勝', wolf: '狼人獲勝', ended: '這局提前結束' };
 
@@ -45,7 +45,12 @@ export function mount(root, ctx, state, { arrived = false } = {}) {
           h('th', { scope: 'col' }, '身分'),
           h('th', { scope: 'col' }, '結果'),
           h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, '輸贏')))),
-        h('tbody', null, rows))),
+        h('tbody', null, rows)),
+      g.log.length ? h('section', { class: 'story' },
+        h('h2', { class: 'story-title' }, '每晚紀錄'),
+        g.log.map((entry) => h('div', { class: 'story-night' },
+          h('h3', { class: 'story-round' }, `第 ${entry.round} 晚`),
+          h('dl', { class: 'story-list' }, nightStory(g, entry).map(([who, did]) => h('div', null, h('dt', null, who), h('dd', null, did))))))) : null),
     h('footer', { class: 'result-actions' },
       h('button', { type: 'button', class: 'btn btn-primary btn-block', onClick: once(() => ctx.replay()) }, '同一批人再來一局'),
       h('button', { type: 'button', class: 'btn btn-block', onClick: once(() => ctx.actions.quitToSetup()) }, '回設定')));

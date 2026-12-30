@@ -2644,3 +2644,102 @@ html[data-stage="black"] body {
     font-size: 96px;
   }
 }
+
+/* ---------- 發言計時、拖動座位 ---------- */
+
+.speak-time {
+  margin-top: 4px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.speak-time:empty {
+  display: none;
+}
+
+.ring-hint {
+  font-size: 15px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.seat-setup {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+}
+
+.seat-note {
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.fold + .fold {
+  margin-top: 12px;
+}
+
+/* ---------- 忘記身分：蓋在原本的畫面上 ---------- */
+
+.peek {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: var(--safe-t) var(--safe-r) 0 var(--safe-l);
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.peek.is-dark {
+  background: var(--ink);
+  color: #FFFFFF;
+}
+
+.peek .stage.vote {
+  padding-top: 32px;
+}
+
+/* ---------- 每晚紀錄 ---------- */
+
+.story {
+  margin-top: 40px;
+}
+
+.story-title {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.story-night {
+  padding: 16px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.story-round {
+  margin: 0;
+  font-size: 18px;
+}
+
+.story-list {
+  margin: 8px 0 0;
+}
+
+.story-list > div {
+  display: flex;
+  gap: 16px;
+  padding: 3px 0;
+}
+
+.story-list dt {
+  flex: none;
+  width: 4em;
+  color: var(--muted);
+}
+
+.story-list dd {
+  margin: 0;
+}

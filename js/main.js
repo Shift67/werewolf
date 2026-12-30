@@ -8,6 +8,7 @@ import { loadVoice, unlockVoice, stopVoice, setMuted } from './voice.js';
 import { installGuards, keepAwake } from './device.js';
 import { h } from './ui/dom.js';
 import { openMenu } from './ui/menu.js';
+import { closePeek } from './ui/peek.js';
 import * as setupUI from './ui/setup.js';
 import * as dealingUI from './ui/dealing.js';
 import * as nightUI from './ui/night.js';
@@ -91,6 +92,7 @@ const ctx = {
       names: settings.names.slice(0, settings.count).map(cleanName),
       wolves: settings.wolves,
       rules: { ...settings.rules },
+      angles: settings.angles,
     });
   },
 
@@ -126,6 +128,7 @@ store.subscribe(() => render());
 
 /** 切到背景、鎖螢幕、來電、長按暫停。晚上和天亮：立刻收掉畫面和聲音，只留「繼續」。 */
 function interrupt() {
+  closePeek();
   if (gate) { gateBroken = true; return; }
   stopVoice();
   const { screen } = store.get();
@@ -177,8 +180,15 @@ function showGate() {
     ]));
 }
 
+/** 離線可玩：第一次打開後把所有檔案（包含語音）存起來。 */
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+}
+
 function boot() {
   installGuards();
+  registerServiceWorker();
   loadVoice();
   applyMute();
   document.fonts?.load('700 100px "LXGW WenKai TC"', '狼人預言家女巫平民').catch(() => {});

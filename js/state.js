@@ -11,6 +11,7 @@
 
 import * as G from './game.js';
 import { load, save } from './storage.js';
+import { SEAT_GAP_DEG } from './config.js';
 
 export const SCREENS = ['SETUP', 'DEALING', 'NIGHT', 'DAWN', 'WORDS', 'SPEAK', 'VOTING', 'TIEBREAK', 'VERDICT', 'RESULT'];
 export const IN_GAME = new Set(SCREENS.filter((s) => s !== 'SETUP' && s !== 'RESULT'));
@@ -61,7 +62,7 @@ export function sanitizeState(raw) {
       && (raw.screen !== 'TIEBREAK' || (okIds(g.tie.order) && okId(g.tie.order[g.tie.pos])))
       && (raw.screen !== 'VERDICT' || ['out', 'nobody', 'tie_again'].includes(g.verdict.kind))
       && (raw.screen !== 'RESULT' || g.result);
-    return ok ? { v: 1, screen: raw.screen, game: g } : initialState();
+    return ok ? { v: 1, screen: raw.screen, game: { ...g, angles: G.validAngles(g.angles, n) } } : initialState();
   } catch {
     return initialState();
   }
@@ -109,13 +110,14 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
     return g;
   }
 
-  function newGame({ names, wolves, rules }) {
+  function newGame({ names, wolves, rules, angles }) {
     const players = G.assignRoles(names, wolves, randInt);
     return {
       id: Date.now(),
       players,
       wolves,
-      rules: { reveal: !!rules.reveal, safeFirst: !!rules.safeFirst, speed: rules.speed },
+      rules: { reveal: !!rules.reveal, safeFirst: !!rules.safeFirst, speed: rules.speed, talk: rules.talk || 0 },
+      angles: G.validAngles(angles, players.length),
       dealing: { index: 0, seen: players.map(() => false) },
       round: 0, // 第幾晚（第幾天）
       potions: { save: true, poison: true },
@@ -153,7 +155,7 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
     /** 同一批人再來一局：名字、人數、規則沿用，重新分配身分。 */
     replay() {
       const g = need('RESULT');
-      const opts = { names: g.players.map((p) => p.name), wolves: g.wolves, rules: g.rules };
+      const opts = { names: g.players.map((p) => p.name), wolves: g.wolves, rules: g.rules, angles: g.angles };
       go('DEALING', (_, next) => { next.game = newGame(opts); });
     },
 
@@ -252,6 +254,12 @@ export function createStore({ persist = true, randInt = G.cryptoRandomInt, key =
       const g = need('SPEAK');
       if (g.speak.pos >= g.speak.order.length - 1) return;
       edit((ng) => { ng.speak.pos += 1; });
+    },
+
+    /** 白天在圓桌上拖動一個人。號碼不變，所以不能拖過隔壁的人。 */
+    moveSeat(id, angle) {
+      if (!IN_GAME.has(state.screen) || state.screen === 'NIGHT') return;
+      edit((g) => { g.angles = G.validAngles(g.angles, g.players.length); g.angles[id] = G.clampSeat(g.angles, id, angle, SEAT_GAP_DEG); });
     },
 
     startVoting() {

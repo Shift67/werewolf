@@ -219,4 +219,31 @@ t('壞掉的存檔和設定都回到能玩的狀態', () => {
   const g = night('WSTVVV').get(); assert.equal(sanitizeState(g).screen, 'NIGHT');
   assert.deepEqual(sanitizeSettings({ count: 99, wolves: -1, rules: { speed: 'toString' } }), defaultSettings());
 });
+t('座位：拖過別人會重新編號，第 1 位不變；遊戲中不能拖過隔壁', () => {
+  assert.deepEqual(G.ringOrder([180, 300, 240, 0]), [0, 2, 1, 3]);
+  assert.deepEqual(G.ringOrder([170, 270, 0, 90]), [0, 1, 2, 3]);
+  const a = [180, 270, 0, 90];
+  assert.equal(G.clampSeat(a, 1, 200, 12), 200); assert.equal(G.clampSeat(a, 1, 185, 12), 192);
+  assert.equal(G.clampSeat(a, 1, 20, 12), 348); assert.equal(G.clampSeat(a, 2, 80, 12), 78); assert.equal(G.clampSeat(a, 2, 350, 12), 350);
+  for (let i = 0; i < 500; i++) {
+    const k = 4 + (i % 7); let x = G.evenAngles(k);
+    for (let j = 0; j < 30; j++) { const id = j % k; x[id] = G.clampSeat(x, id, Math.random() * 360, 12); assert.deepEqual(G.ringOrder(x), x.map((_, q) => q)); }
+    const y = G.spreadAngles(x, 27);
+    assert.deepEqual(G.ringOrder(y), y.map((_, q) => q));
+    y.forEach((v, q) => assert.ok(G.normAngle(y[(q + 1) % k] - v) > 26, `晚上號碼疊在一起 ${y}`));
+  }
+});
+t('每晚紀錄：做了什麼、出局後才算出局、第一晚不殺人', () => {
+  const s = night('WSTVVVVV'); run(s, { wolf: 1, poison: 3, check: 0 }); toVote(s); vote(s, Array(6).fill(null)); s.actions.afterVerdict();
+  const g = run(s, { wolf: 4 }); const say = (i) => G.nightStory(g, g.log[i]).map((x) => x[1]);
+  assert.deepEqual(say(0), ['選了 2 號', '毒了 4 號', '查 1 號，是狼人']);
+  assert.deepEqual(say(1), ['選了 5 號', '沒有用藥', '已出局']);
+  const q = run(night('WSTV', { safeFirst: true })); assert.deepEqual(G.nightStory(q, q.log[0]).map((x) => x[1]), ['第一晚不殺人', '不能用藥', '沒有查驗']);
+});
+t('v1.0 的存檔沒有座位和發言秒數，照樣可以接著玩', () => {
+  const st = JSON.parse(JSON.stringify(night('WSTVVV').get())); delete st.game.angles; delete st.game.rules.talk;
+  assert.deepEqual(sanitizeState(st).game.angles, G.evenAngles(6)); assert.equal(sanitizeState(st).screen, 'NIGHT');
+  const old = defaultSettings(); delete old.angles; delete old.rules.talk; old.count = 8;
+  const now = sanitizeSettings(old); assert.equal(now.rules.talk, 60); assert.equal(now.angles.length, 8);
+});
 console.log(`${n} 項全部通過`);

@@ -12,9 +12,9 @@ import { createCaption } from './caption.js';
 import { createNightRunner, planNight } from '../night.js';
 import { playLine, stopVoice, lineMs, setForced } from '../voice.js';
 import { startAmbient, stopAmbient } from '../audio.js';
-import { NIGHT_SECONDS, HOLD_MS } from '../config.js';
+import { NIGHT_SECONDS, HOLD_MS, NIGHT_GAP_DEG } from '../config.js';
 import {
-  num, nightPhases, wolfChoices, witchView, seerChoices, isSafeNight, evenAngles, WOLF, WITCH, SEER,
+  num, nightPhases, wolfChoices, witchView, seerChoices, isSafeNight, spreadAngles, WOLF, WITCH, SEER,
 } from '../game.js';
 
 export function mount(root, ctx, state, { from = 'intro' } = {}) {
@@ -34,7 +34,7 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
   // ---------- 圓桌 ----------
   function board() {
     const g = game();
-    const angles = evenAngles(g.players.length);
+    const angles = spreadAngles(g.angles, NIGHT_GAP_DEG);
     const center = h('div', { class: 'night-center' });
     const seats = g.players.map((p, id) => {
       const a = (angles[id] * Math.PI) / 180;

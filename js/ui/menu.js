@@ -1,8 +1,9 @@
-// 白天右上角的「選單」：暫停、主持人靜音、結束這局、回設定。後兩者要二次確認。最下方是署名和版本號。
+// 白天右上角的「選單」：暫停、忘記身分、主持人靜音、結束這局、回設定。後兩者要二次確認。最下方是署名和版本號。
 // 晚上沒有這個選單，只有角落的「長按暫停」。
 
 import { h, confirm } from './dom.js';
 import { credit } from './credit.js';
+import { openPeek } from './peek.js';
 
 let menuOpen = false;
 
@@ -46,6 +47,7 @@ export function openMenu(ctx) {
 
   const panel = h('div', { class: 'menu-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': '選單' },
     item('暫停', '畫面全部遮起來', () => { close(); showPause(); }),
+    ctx.store.get().screen === 'DEALING' ? null : item('忘記身分', '選自己的名字，再看一次', () => { close(); openPeek(ctx); }),
     item(ctx.isMuted() ? '打開主持人的聲音' : '主持人靜音', '只有白天有效，晚上一定會出聲', () => {
       ctx.setMuted(!ctx.isMuted());
       close();
