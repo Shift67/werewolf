@@ -1,0 +1,69 @@
+// 所有可以調的數值都在這裡。改完存檔、重新整理就會生效。
+
+// ---------- 人數和角色 ----------
+export const MIN_PLAYERS = 4;
+export const MAX_PLAYERS = 10;
+export const NAME_MAX = 20;
+
+// 每種人數的預設值：wolves 是狼人數，safeFirst 是「第一晚不殺人」。
+// 狼人調多：好人更難贏。safeFirst 開：人少時不會一開始就有人出局，但多等一晚。
+export const PRESETS = {
+  4: { wolves: 1, safeFirst: true },
+  5: { wolves: 1, safeFirst: true },
+  6: { wolves: 1, safeFirst: false },
+  7: { wolves: 2, safeFirst: false },
+  8: { wolves: 2, safeFirst: false },
+  9: { wolves: 2, safeFirst: false },
+  10: { wolves: 2, safeFirst: false },
+};
+
+// ---------- 晚上的時間 ----------
+// 每個角色睜眼的秒數，從「請睜眼」那句播完開始算。
+// 調高：想得比較久，但其他人閉眼等更久。調低：節奏快，但可能來不及選。不要低於 8 秒。
+export const NIGHT_SECONDS = {
+  normal: { wolf: 25, witch: 20, seer: 15 },
+  fast: { wolf: 15, witch: 12, seer: 10 },
+};
+
+// 剩幾秒時播「還有五秒」。改這個數字要連台詞一起改。
+export const WARN_SECONDS = 5;
+
+// 「天黑，請閉眼」播完後等多久才叫狼人（毫秒）。調高：大家有更多時間閉好眼睛。
+export const NIGHT_SETTLE_MS = 4000;
+
+// 每個角色閉眼後全黑多久才叫下一個（毫秒）。調低：可能有人還沒閉眼，下一個角色就睜眼了。
+export const BLACK_MS = 3000;
+
+// 闔眼動畫多久（毫秒），規格是 600 到 900。調高：更慢更沉。css/style.css 會讀這個值。
+export const LID_MS = 800;
+
+// 晚上計時如果突然停住超過這麼久（毫秒），當成被打斷，回到「繼續」。
+// 調低：平板偶爾卡一下也會中斷。調高：鎖螢幕回來時可能多走一點時間。
+export const STALL_MS = 3000;
+
+// 晚上角落的「暫停」要長按多久（毫秒）。調低：比較好按，但摸黑容易誤觸。
+export const HOLD_MS = 1000;
+
+// ---------- 聲音 ----------
+// 主持人音量，0 到 1。調低會變小聲；1 是檔案原本的音量。
+export const VOICE_VOLUME = 1;
+
+// 晚上環境音的音量，0 到 1。調高：更能蓋住手指點玻璃的聲音，但主持人比較不清楚。
+export const AMBIENT_VOLUME = 0.1;
+
+// 環境音的明亮度（Hz）。調高：像雨聲，比較能蓋住清脆的點擊聲。調低：像遠處的風，比較悶。
+export const AMBIENT_CUTOFF = 3000;
+
+// 白天連續播兩句時，中間停多久（毫秒）。調高：念得比較從容。
+export const LINE_GAP_MS = 250;
+
+// 語音檔載不到時，用字數估計一句要念多久（毫秒）：每個字 + 固定。調高：等比較久才往下走。
+export const FALLBACK_CHAR_MS = 280;
+export const FALLBACK_BASE_MS = 900;
+
+// ---------- 白天 ----------
+// 傳給下一位之前全黑多久（毫秒）。調低：下一個人可能看到殘影。
+export const BLACKOUT_MS = 600;
+
+// 最後一票投下去後，先停多久才開票（毫秒）。這段時間還可以收回。調高：有更多時間反悔。
+export const LAST_VOTE_HOLD_MS = 1500;

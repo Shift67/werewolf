@@ -1,0 +1,103 @@
+// 晚上流程的狀態機。不碰 DOM、不碰聲音，只決定「第幾毫秒發生什麼事」。
+//
+// 保密的關鍵：時間表只由「今晚叫哪些角色、每句語音多長、設定的秒數」決定，
+// 完全不看角色是不是活著、做完了沒有。不要在這裡加任何會提早結束或拖長的條件。
+
+import { NIGHT_SETTLE_MS, BLACK_MS, WARN_SECONDS, LID_MS, STALL_MS } from './config.js';
+import { isSafeNight } from './game.js';
+
+/** 每個階段要念的句子。 */
+export function phaseLines(phase, safe) {
+  if (phase === 'intro') return { open: 'night' };
+  return { open: phase === 'wolf' && safe ? 'wolf_open_safe' : `${phase}_open`, close: `${phase}_close` };
+}
+
+/**
+ * 整晚的時間表：[{ at, type, phase, line?, ms? }]，at 是從頭開始的毫秒。
+ * type：
+ *   say    播一句
+ *   phase  進入這個階段（存檔用，中斷後從這裡重來）
+ *   open   睜眼（畫面打開）
+ *   count  開始倒數，ms 是倒數多久
+ *   lock   時間到，不能再操作，畫面闔上
+ *   clear  清掉畫面內容
+ *   black  全黑、沒有字幕
+ *   end    整晚結束
+ */
+export function buildNight({ phases, seconds, safe, lineMs }) {
+  const ev = [];
+  let t = 0;
+  for (const phase of ['intro', ...phases]) {
+    const { open, close } = phaseLines(phase, safe);
+    ev.push({ at: t, type: 'phase', phase }, { at: t, type: 'say', phase, line: open });
+    if (phase === 'intro') {
+      t += lineMs(open);
+      ev.push({ at: t, type: 'black', phase });
+      t += NIGHT_SETTLE_MS;
+      continue;
+    }
+    ev.push({ at: t, type: 'open', phase });
+    t += lineMs(open);
+    const ms = seconds[phase] * 1000;
+    ev.push({ at: t, type: 'count', phase, ms });
+    ev.push({ at: t + ms - WARN_SECONDS * 1000, type: 'say', phase, line: 'five' });
+    t += ms;
+    ev.push({ at: t, type: 'lock', phase }, { at: t, type: 'say', phase, line: close });
+    ev.push({ at: t + LID_MS, type: 'clear', phase });
+    t += Math.max(lineMs(close), LID_MS);
+    ev.push({ at: t, type: 'black', phase });
+    t += BLACK_MS;
+  }
+  ev.push({ at: t, type: 'end', phase: null });
+  return ev;
+}
+
+/** 這一局、從哪個階段開始的時間表。from 是中斷時的階段；前面一定重播「天黑，請閉眼」。 */
+export function planNight(game, phases, secondsTable, lineMs, from = 'intro') {
+  const at = phases.indexOf(from);
+  return buildNight({
+    phases: at > 0 ? phases.slice(at) : phases,
+    seconds: secondsTable[game.rules.speed] || secondsTable.normal,
+    safe: isSafeNight(game.rules, game.round),
+    lineMs,
+  });
+}
+
+/**
+ * 照時間表執行。用時間戳判斷，不累加，所以計時器晚一點醒來也不會越差越多。
+ * onEvent(e, startedAt)；onStall：計時突然停住很久（例如鎖螢幕），由外面決定怎麼中斷。
+ */
+export function createNightRunner({
+  plan, onEvent, onStall = () => {}, now = () => performance.now(),
+  setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id),
+}) {
+  let timer = 0;
+  let t0 = 0;
+  let i = 0;
+  let last = 0;
+  let running = false;
+
+  function tick() {
+    if (!running) return;
+    const n = now();
+    if (n - last > STALL_MS) { stop(); onStall(); return; }
+    last = n;
+    while (running && i < plan.length && t0 + plan[i].at <= n) {
+      const e = plan[i++];
+      onEvent(e, t0 + e.at);
+    }
+    if (!running) return;
+    if (i >= plan.length) { running = false; return; }
+    timer = setTimer(tick, Math.max(4, Math.min(500, t0 + plan[i].at - now())));
+  }
+
+  function stop() {
+    running = false;
+    clearTimer(timer);
+  }
+
+  return {
+    start() { running = true; t0 = now(); last = t0; i = 0; tick(); },
+    stop,
+  };
+}

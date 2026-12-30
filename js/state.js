@@ -1,0 +1,362 @@
+// 遊戲狀態與狀態機。
+// 整局狀態放在一個物件裡，每次改變都寫進 localStorage；重新整理可以接著玩。
+//
+// SETUP → DEALING → NIGHT → DAWN
+//   DAWN → 有人贏 RESULT ／ 有遺言 WORDS → SPEAK ／ 沒遺言 SPEAK
+//   SPEAK → VOTING →（第一次平票）TIEBREAK → VOTING
+//   VOTING → VERDICT（出局、又平票、全部棄票）
+//   VERDICT → 有人贏 RESULT ／ 有人出局 WORDS → NIGHT ／ 沒人出局 NIGHT
+//   RESULT → DEALING（再來一局）／ SETUP
+// 白天選單：RESULT（結束這局）、SETUP（回設定）。晚上沒有選單，只有暫停。
+
+import * as G from './game.js';
+import { load, save } from './storage.js';
+
+export const SCREENS = ['SETUP', 'DEALING', 'NIGHT', 'DAWN', 'WORDS', 'SPEAK', 'VOTING', 'TIEBREAK', 'VERDICT', 'RESULT'];
+export const IN_GAME = new Set(SCREENS.filter((s) => s !== 'SETUP' && s !== 'RESULT'));
+
+const FLOW = {
+  SETUP: ['DEALING'],
+  DEALING: ['NIGHT'],
+  NIGHT: ['DAWN'],
+  DAWN: ['WORDS', 'SPEAK', 'RESULT'],
+  WORDS: ['SPEAK', 'NIGHT'],
+  SPEAK: ['VOTING'],
+  VOTING: ['TIEBREAK', 'VERDICT'],
+  TIEBREAK: ['VOTING'],
+  VERDICT: ['WORDS', 'NIGHT', 'RESULT'],
+  RESULT: ['DEALING', 'SETUP'],
+};
+
+const NIGHT_PHASES = ['intro', G.WOLF, G.WITCH, G.SEER];
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+export function canTransition(from, to, via = 'flow') {
+  if (via === 'menu') return IN_GAME.has(from) && from !== 'NIGHT' && (to === 'RESULT' || to === 'SETUP');
+  return (FLOW[from] || []).includes(to);
+}
+
+export function initialState() {
+  return { v: 1, screen: 'SETUP', game: null };
+}
+
+/** 讀回來的狀態要先檢查過，壞掉就回到設定畫面，不讓 app 卡住。 */
+export function sanitizeState(raw) {
+  try {
+    if (!raw || raw.v !== 1 || !SCREENS.includes(raw.screen) || raw.screen === 'SETUP') return initialState();
+    const g = raw.game;
+    const n = g.players.length;
+    const okId = (id) => Number.isInteger(id) && id >= 0 && id < n;
+    const okIds = (a) => Array.isArray(a) && a.every(okId);
+    const ok = n >= G.MIN_PLAYERS && n <= G.MAX_PLAYERS
+      && g.players.every((p, i) => p.id === i && typeof p.name === 'string'
+        && G.ROLES.includes(p.role) && typeof p.alive === 'boolean' && (p.alive || p.out))
+      && g.rules && g.potions && Number.isInteger(g.round)
+      && Array.isArray(g.dealing.seen) && g.dealing.seen.length === n && Number.isInteger(g.dealing.index)
+      && (raw.screen !== 'NIGHT' || NIGHT_PHASES.includes(g.night.phase))
+      && (raw.screen !== 'DAWN' || okIds(g.dawn.dead))
+      && (raw.screen !== 'WORDS' || (okIds(g.words.queue) && okId(g.words.queue[g.words.pos])))
+      && (raw.screen !== 'SPEAK' || (okIds(g.speak.order) && okId(g.speak.order[g.speak.pos])))
+      && (raw.screen !== 'VOTING' || (okIds(g.vote.order) && Array.isArray(g.vote.ballots)))
+      && (raw.screen !== 'TIEBREAK' || (okIds(g.tie.order) && okId(g.tie.order[g.tie.pos])))
+      && (raw.screen !== 'VERDICT' || ['out', 'nobody', 'tie_again'].includes(g.verdict.kind))
+      && (raw.screen !== 'RESULT' || g.result);
+    return ok ? { v: 1, screen: raw.screen, game: g } : initialState();
+  } catch {
+    return initialState();
+  }
+}
+
+/**
+ * 建立 store。
+ * persist：是否讀寫 localStorage（單元測試時關掉）。
+ * randInt：亂數來源，預設 crypto。
+ */
+export function createStore({ persist = true, randInt = G.cryptoRandomInt, key = 'state' } = {}) {
+  let state = persist ? sanitizeState(load(key, null)) : initialState();
+  const listeners = new Set();
+
+  function commit(next, notify = true) {
+    state = next;
+    if (persist) save(key, state);
+    if (notify) for (const fn of listeners) fn(state);
+  }
+
+  function go(to, mutate, via = 'flow') {
+    if (!canTransition(state.screen, to, via)) throw new Error(`不能從 ${state.screen} 切到 ${to}`);
+    const next = clone(state);
+    if (mutate) mutate(next.game, next);
+    next.screen = to;
+    commit(next);
+  }
+
+  function edit(mutate, notify = true) {
+    const next = clone(state);
+    mutate(next.game);
+    commit(next, notify);
+  }
+
+  function need(screen) {
+    if (state.screen !== screen) throw new Error(`現在是 ${state.screen}，不是 ${screen}`);
+    return state.game;
+  }
+
+  /** 晚上的操作：要在對的階段、時間還沒到、那個角色還活著。 */
+  function needPhase(phase) {
+    const g = need('NIGHT');
+    if (g.night.phase !== phase || !g.night.accepting) throw new Error('現在不能操作');
+    if (!g.players.some((p) => p.role === phase && p.alive)) throw new Error('現在不能操作');
+    return g;
+  }
+
+  function newGame({ names, wolves, rules }) {
+    const players = G.assignRoles(names, wolves, randInt);
+    return {
+      id: Date.now(),
+      players,
+      wolves,
+      rules: { reveal: !!rules.reveal, safeFirst: !!rules.safeFirst, speed: rules.speed },
+      dealing: { index: 0, seen: players.map(() => false) },
+      round: 0, // 第幾晚（第幾天）
+      potions: { save: true, poison: true },
+      night: null,
+      dawn: null,
+      words: null,
+      speak: null,
+      vote: null,
+      tie: null,
+      verdict: null,
+      firstDeathDone: false, // 第一個有人死的晚上過了沒（只有那一晚有遺言）
+      log: [], // 每晚做了什麼，結果頁用
+      result: null,
+    };
+  }
+
+  const beginNight = (g) => { g.round += 1; g.night = G.newNight(); };
+
+  const beginSpeak = (g) => {
+    g.speak = { order: G.speakingOrder(g.players, G.firstSpeaker(g.players, g.dawn.dead, randInt)), pos: 0 };
+  };
+
+  const newVote = (g, restrict) => ({
+    restrict, order: G.speakingOrder(g.players, g.speak.order[0]), ballots: [],
+  });
+
+  const actions = {
+    // ---- 設定 → 發身分 ----
+    startGame(opts) {
+      const v = G.validateRoles(opts.names.length, opts.wolves);
+      if (!v.ok) throw new Error(v.reason);
+      go('DEALING', (g, next) => { next.game = newGame(opts); });
+    },
+
+    /** 同一批人再來一局：名字、人數、規則沿用，重新分配身分。 */
+    replay() {
+      const g = need('RESULT');
+      const opts = { names: g.players.map((p) => p.name), wolves: g.wolves, rules: g.rules };
+      go('DEALING', (_, next) => { next.game = newGame(opts); });
+    },
+
+    /** 這位玩家第一次按住看身分：記下來（重新整理後就不能再看）。 */
+    markSeen() {
+      const g = need('DEALING');
+      const i = g.dealing.index;
+      if (i >= g.players.length || g.dealing.seen[i]) return;
+      edit((ng) => { ng.dealing.seen[i] = true; }, false);
+    },
+
+    passToNext(notify = true) {
+      const g = need('DEALING');
+      const i = g.dealing.index;
+      if (!g.dealing.seen[i]) throw new Error('還沒看過，不能傳給下一位');
+      edit((ng) => { ng.dealing.index = firstUnseen(ng, i + 1); }, notify);
+    },
+
+    startNight() {
+      if (state.screen === 'DEALING' && state.game.dealing.seen.some((s) => !s)) throw new Error('還有人沒看過身分');
+      if (state.screen === 'WORDS' && state.game.words.next !== 'NIGHT') throw new Error('還沒到晚上');
+      go('NIGHT', beginNight);
+    },
+
+    // ---- 晚上（畫面由 js/ui/night.js 自己更新，所以都不通知）----
+    /** 進入一個階段。重播狼人階段時清掉還沒算數的選擇；已經用掉的藥和查驗都留著。 */
+    nightPhase(phase) {
+      need('NIGHT');
+      edit((g) => {
+        g.night.phase = phase;
+        g.night.accepting = phase !== 'intro';
+        if (phase === G.WOLF) g.night.wolfTarget = null;
+      }, false);
+    },
+
+    nightLock() {
+      need('NIGHT');
+      edit((g) => { g.night.accepting = false; }, false);
+    },
+
+    wolfPick(id) {
+      const g = needPhase(G.WOLF);
+      if (!G.wolfChoices(g).includes(id)) throw new Error('不能選');
+      edit((ng) => { ng.night.wolfTarget = id; }, false);
+    },
+
+    witchSave() {
+      const g = needPhase(G.WITCH);
+      if (!G.witchView(g).canSave) throw new Error('不能用');
+      edit((ng) => { ng.night.saved = true; ng.potions.save = false; }, false);
+    },
+
+    witchPoison(id) {
+      const g = needPhase(G.WITCH);
+      if (!G.witchView(g).poisonChoices.includes(id)) throw new Error('不能用');
+      edit((ng) => { ng.night.poison = id; ng.potions.poison = false; }, false);
+    },
+
+    seerCheck(id) {
+      const g = needPhase(G.SEER);
+      if (!G.seerChoices(g).includes(id)) throw new Error('不能查');
+      edit((ng) => { ng.night.checked = id; }, false);
+    },
+
+    /** 三個角色都做完：一起結算，進天亮。 */
+    finishNight() {
+      const g = need('NIGHT');
+      const deaths = G.nightDeaths(g.night);
+      go('DAWN', (ng) => {
+        const { wolfTarget, saved, poison, checked } = ng.night;
+        ng.log.push({ round: ng.round, wolfTarget, saved, poison, checked });
+        ng.players = G.eliminate(ng.players, deaths, ng.round);
+        ng.dawn = { dead: deaths.map((d) => d.id), hasWords: deaths.length > 0 && !ng.firstDeathDone };
+        if (deaths.length) ng.firstDeathDone = true;
+        ng.night = null;
+      });
+    },
+
+    // ---- 天亮、遺言、發言 ----
+    afterDawn() {
+      const g = need('DAWN');
+      const winner = G.checkWinner(g.players);
+      if (winner) { go('RESULT', (ng) => { ng.result = { winner }; }); return; }
+      if (g.dawn.hasWords) go('WORDS', (ng) => { ng.words = { queue: ng.dawn.dead.slice(), pos: 0, next: 'SPEAK' }; });
+      else go('SPEAK', beginSpeak);
+    },
+
+    wordsNext() {
+      const g = need('WORDS');
+      if (g.words.pos < g.words.queue.length - 1) { edit((ng) => { ng.words.pos += 1; }); return; }
+      if (g.words.next === 'SPEAK') go('SPEAK', beginSpeak);
+      else actions.startNight();
+    },
+
+    nextSpeaker() {
+      const g = need('SPEAK');
+      if (g.speak.pos >= g.speak.order.length - 1) return;
+      edit((ng) => { ng.speak.pos += 1; });
+    },
+
+    startVoting() {
+      need('SPEAK');
+      go('VOTING', (g) => { g.vote = newVote(g, null); });
+    },
+
+    // ---- 投票 ----
+    /** 投一票。target 是 null 就是棄票。最後一票投完自動開票。 */
+    castVote(target, at = null, color = null) {
+      const g = need('VOTING');
+      const v = g.vote;
+      if (v.ballots.length >= v.order.length) throw new Error('大家都投完了');
+      const choices = G.voteChoices(g.players, v.restrict);
+      if (target !== null && !choices.includes(target)) throw new Error('不能投這個人');
+      const ballot = { voter: v.order[v.ballots.length], target };
+      if (target !== null) {
+        const prev = v.ballots.length ? v.ballots[v.ballots.length - 1].color : null;
+        ballot.color = G.VOTE_COLORS.includes(color) ? color : G.pickVoteColor(prev, randInt);
+        // 點在名條上的位置（0～1），用來把圈選章蓋在同一個地方
+        if (Array.isArray(at) && at.length === 2 && at.every(Number.isFinite)) {
+          ballot.at = at.map((n) => Math.round(Math.min(1, Math.max(0, n)) * 1000) / 1000);
+        }
+      }
+      const ballots = [...v.ballots, ballot];
+      if (ballots.length < v.order.length) { edit((ng) => { ng.vote.ballots = ballots; }); return; }
+
+      const t = G.tallyVotes(ballots, choices);
+      if (t.top.length > 1 && !v.restrict) {
+        go('TIEBREAK', (ng) => {
+          ng.vote.ballots = ballots;
+          ng.tie = { order: G.speakingOrder(ng.players, ng.speak.order[0], t.top), pos: 0, votes: t.max };
+        });
+        return;
+      }
+      go('VERDICT', (ng) => {
+        ng.vote.ballots = ballots;
+        if (t.top.length === 1) {
+          ng.players = G.eliminate(ng.players, [{ id: t.top[0], by: 'vote' }], ng.round);
+          ng.verdict = { kind: 'out', id: t.top[0], votes: t.max };
+        } else {
+          ng.verdict = { kind: t.top.length ? 'tie_again' : 'nobody' };
+        }
+      });
+    },
+
+    /** 收回上一票。 */
+    undoVote() {
+      const g = need('VOTING');
+      if (g.vote.ballots.length) edit((ng) => { ng.vote.ballots.pop(); });
+    },
+
+    tieNext() {
+      const g = need('TIEBREAK');
+      if (g.tie.pos < g.tie.order.length - 1) edit((ng) => { ng.tie.pos += 1; });
+    },
+
+    /** 平票的人都說完了：全部存活的人重投，只能投平票的人。 */
+    tieDone() {
+      need('TIEBREAK');
+      go('VOTING', (g) => { g.vote = newVote(g, g.tie.order.slice()); g.tie = null; });
+    },
+
+    afterVerdict() {
+      const g = need('VERDICT');
+      const winner = G.checkWinner(g.players);
+      if (winner) { go('RESULT', (ng) => { ng.result = { winner }; }); return; }
+      if (g.verdict.kind === 'out') go('WORDS', (ng) => { ng.words = { queue: [ng.verdict.id], pos: 0, next: 'NIGHT' }; });
+      else go('NIGHT', beginNight);
+    },
+
+    // ---- 選單、結果 ----
+    endGame() {
+      go('RESULT', (g) => { g.result = { winner: 'ended' }; }, 'menu');
+    },
+
+    quitToSetup() {
+      go('SETUP', (g, next) => { next.game = null; }, state.screen === 'RESULT' ? 'flow' : 'menu');
+    },
+
+    // ---- 重新整理後接著玩 ----
+    hasUnfinished() {
+      return IN_GAME.has(state.screen) && !!state.game;
+    },
+
+    /** 繼續：發身分中的話，已經看過的人跳過。 */
+    resume() {
+      if (state.screen === 'DEALING') edit((g) => { g.dealing.index = firstUnseen(g, g.dealing.index); }, false);
+    },
+
+    abandon() {
+      commit(initialState(), false);
+    },
+  };
+
+  return {
+    get: () => state,
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    actions,
+  };
+}
+
+/** 從 start 開始找第一個還沒看過的人；都看過了就回傳人數。 */
+export function firstUnseen(game, start) {
+  const n = game.players.length;
+  for (let i = Math.max(0, start); i < n; i++) if (!game.dealing.seen[i]) return i;
+  return n;
+}

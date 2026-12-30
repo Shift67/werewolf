@@ -1,0 +1,198 @@
+// 進入點：載入設定、畫面切換、中斷與重新整理後的「繼續」。
+
+import { createStore, IN_GAME } from './state.js';
+import { loadSettings, saveSettings } from './settings.js';
+import { cleanName } from './game.js';
+import { initAudio, setInterruptHandler, setSoundMuted, getContext } from './audio.js';
+import { loadVoice, unlockVoice, stopVoice, setMuted } from './voice.js';
+import { installGuards, keepAwake } from './device.js';
+import { h } from './ui/dom.js';
+import { openMenu } from './ui/menu.js';
+import * as setupUI from './ui/setup.js';
+import * as dealingUI from './ui/dealing.js';
+import * as nightUI from './ui/night.js';
+import * as dayUI from './ui/day.js';
+import * as votingUI from './ui/voting.js';
+import * as verdictUI from './ui/verdict.js';
+import * as resultUI from './ui/result.js';
+
+const VIEWS = {
+  SETUP: setupUI,
+  DEALING: dealingUI,
+  NIGHT: nightUI,
+  DAWN: dayUI.dawn,
+  WORDS: dayUI.words,
+  SPEAK: dayUI.speak,
+  VOTING: votingUI,
+  TIEBREAK: dayUI.tiebreak,
+  VERDICT: verdictUI,
+  RESULT: resultUI,
+};
+
+// 這些畫面被打斷時整個收掉，回來只剩「繼續」
+const GUARDED = new Set(['NIGHT', 'DAWN']);
+
+const root = document.getElementById('app');
+const store = createStore();
+
+let settings = loadSettings();
+let current = null; // { screen, view, el }
+let previous = null; // 上一個畫面的元素，天黑時從兩邊闔起來用
+let gate = false; // 正在顯示「繼續」
+let gateBroken = false; // 按了「繼續」、還在準備時又被打斷
+let lastScreen = null;
+
+// 所有動作都包一層：萬一有例外，畫面重畫一次，不讓 app 卡死。
+// 不印錯誤內容，避免 console 洩漏晚上的事。
+const actions = new Proxy(store.actions, {
+  get(target, prop) {
+    const fn = target[prop];
+    return (...args) => {
+      try {
+        return fn(...args);
+      } catch {
+        if (store.get().screen !== 'NIGHT') render({ force: true });
+        return undefined;
+      }
+    };
+  },
+});
+
+// 紙紋和印章遮罩：發身分前一定要先載好，否則第一個人的卡片可能少了紙紋，和後面的人看起來不一樣
+const texturesReady = Promise.all(['img/paper-noise.png', 'img/stamp-mask.png'].map((src) => {
+  const img = new Image();
+  img.src = src;
+  return (img.decode ? img.decode() : Promise.resolve()).catch(() => {});
+}));
+
+function applyMute() {
+  setMuted(settings.muted);
+  setSoundMuted(settings.muted);
+}
+
+const ctx = {
+  store,
+  actions,
+  texturesReady: () => Promise.race([texturesReady, new Promise((r) => setTimeout(r, 2000))]),
+  getSettings: () => settings,
+  saveSettings: (s) => { settings = s; saveSettings(s); },
+  soundOn: () => !settings.muted,
+  isMuted: () => settings.muted,
+  setMuted: (v) => { settings.muted = v; saveSettings(settings); applyMute(); },
+  openMenu: () => openMenu(ctx),
+  unlock: () => unlockVoice(),
+  interrupt,
+  takePrevious: () => { const el = previous; previous = null; return el; },
+
+  /** 首頁按「開始」。 */
+  start() {
+    ctx.setMuted(false); // 新的一局從有聲音開始
+    actions.startGame({
+      names: settings.names.slice(0, settings.count).map(cleanName),
+      wolves: settings.wolves,
+      rules: { ...settings.rules },
+    });
+  },
+
+  replay() {
+    initAudio();
+    actions.replay();
+  },
+};
+
+function render({ force = false, options = {} } = {}) {
+  if (gate) return;
+  const s = store.get();
+  keepAwake(IN_GAME.has(s.screen));
+  if (!force && current && current.screen === s.screen) {
+    current.view.update?.(s);
+    return;
+  }
+  current?.view.destroy?.();
+  // 只有白天的畫面可以留下來做闔眼動畫
+  previous = s.screen === 'NIGHT' && current ? current.el : null;
+  // 天黑、天亮、發身分有自己的進場，不再整頁淡入，免得閃一下
+  const fade = ['DEALING', 'NIGHT', 'DAWN'].includes(s.screen) ? '' : ' fade-in';
+  const el = h('main', { class: `screen screen-${s.screen.toLowerCase()}${fade}` });
+  root.replaceChildren(el);
+  window.scrollTo(0, 0);
+  const arrived = lastScreen !== null && lastScreen !== s.screen;
+  lastScreen = s.screen;
+  current = { screen: s.screen, el, view: {} };
+  current.view = VIEWS[s.screen].mount(el, ctx, s, { arrived, ...options }) || {};
+}
+
+store.subscribe(() => render());
+
+/** 切到背景、鎖螢幕、來電、長按暫停。晚上和天亮：立刻收掉畫面和聲音，只留「繼續」。 */
+function interrupt() {
+  if (gate) { gateBroken = true; return; }
+  stopVoice();
+  const { screen } = store.get();
+  if (!GUARDED.has(screen)) return;
+  current?.view.destroy?.();
+  current = null;
+  document.querySelectorAll('.overlay, .pause').forEach((x) => x.remove());
+  showGate();
+}
+
+/**
+ * 「繼續」。晚上只有一顆按鈕，不說現在輪到誰。
+ * 按了之後先重播「天黑，請閉眼」，再從中斷的那個階段開頭重來。
+ */
+function showGate() {
+  gate = true;
+  const { screen, game } = store.get();
+  const guarded = GUARDED.has(screen);
+  let busy = false;
+  const go = h('button', {
+    type: 'button',
+    class: 'btn btn-primary',
+    onClick: async () => {
+      if (busy) return;
+      busy = true;
+      go.disabled = true;
+      gateBroken = false;
+      await unlockVoice();
+      if (gateBroken || document.visibilityState !== 'visible') { busy = false; go.disabled = false; return; }
+      gate = false;
+      delete document.documentElement.dataset.stage;
+      actions.resume();
+      render({ force: true, options: screen === 'NIGHT' ? { from: game.night.phase } : {} });
+    },
+  }, '繼續');
+  if (guarded) document.documentElement.dataset.stage = 'black';
+  root.replaceChildren(h('main', { class: `screen screen-resume${guarded ? ' is-black' : ''}` },
+    guarded ? h('div', { class: 'stage' }, go) : [
+      h('div', { class: 'stage handoff' },
+        h('p', { class: 'done-title' }, '有一局還沒玩完'),
+        h('p', { class: 'done-sub' }, '要繼續嗎？')),
+      h('div', { class: 'actions actions-row' },
+        h('button', {
+          type: 'button',
+          class: 'btn',
+          onClick: () => { gate = false; actions.abandon(); render({ force: true }); },
+        }, '放棄'),
+        go),
+    ]));
+}
+
+function boot() {
+  installGuards();
+  loadVoice();
+  applyMute();
+  document.fonts?.load('700 100px "LXGW WenKai TC"', '狼人預言家女巫平民').catch(() => {});
+
+  setInterruptHandler(interrupt);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') interrupt(); });
+  window.addEventListener('pagehide', interrupt);
+  // 白天被打斷後聲音可能睡著了，下一次點擊時叫醒
+  document.addEventListener('click', () => {
+    if (!gate && getContext() && getContext().state !== 'running') initAudio();
+  }, true);
+
+  if (store.actions.hasUnfinished()) showGate();
+  else render({ force: true });
+}
+
+boot();
