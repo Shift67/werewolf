@@ -355,15 +355,18 @@ html[data-muted] .mute-tag {
 
 .btn {
   --edge: #BFC3C4;
+  --face: var(--bg);
+  --rim: var(--line);
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 62px;
   padding: 8px 20px;
-  border: 1.5px solid var(--line);
+  border: 1.5px solid transparent;
   border-radius: var(--radius);
-  background: var(--bg);
+  background: transparent;
   color: var(--ink);
   font-size: 20px;
   font-weight: 700;
@@ -373,6 +376,7 @@ html[data-muted] .mute-tag {
   text-wrap: balance;
   cursor: pointer;
   transition: var(--press);
+  will-change: transform;
 }
 
 /* 按下去很快（50ms），放開才慢慢彈回來 */
@@ -385,53 +389,52 @@ html[data-muted] .mute-tag {
   transform: translateY(4px) scale(0.985);
 }
 
-/* 按鈕的厚度：下面露出一條深色的邊，按下去就縮進去 */
+/* 按鈕的厚度：前面是面，後面是同樣大小、往下露出一條的深色邊。
+   按下去整顆往下、邊往上抵銷，看起來就是縮進去。只有移動，不用重畫，才不會掉格。 */
+.btn::before,
 .btn::after {
   content: "";
   position: absolute;
   inset: -1.5px;
+  z-index: -1;
+  border: 1.5px solid var(--rim);
   border-radius: inherit;
-  box-shadow: 0 5px 0 var(--edge);
-  -webkit-clip-path: inset(0 -2px -6px -2px round 16px);
-  clip-path: inset(0 -2px -6px -2px round 16px);
+  background: var(--face);
   pointer-events: none;
-  transition: clip-path 340ms var(--spring), -webkit-clip-path 340ms var(--spring);
+}
+
+.btn::after {
+  z-index: -2;
+  border: 0;
+  background: var(--edge);
+  transform: translateY(5px);
+  transition: var(--press);
 }
 
 .btn.is-down::after {
-  -webkit-clip-path: inset(0 -2px -1px -2px round 16px);
-  clip-path: inset(0 -2px -1px -2px round 16px);
-  transition: clip-path 50ms ease-out, -webkit-clip-path 50ms ease-out;
+  transform: translateY(1px);
+  transition: transform 50ms ease-out;
 }
 
 .btn-primary {
   --edge: #1B2CAE;
-  border-color: var(--accent);
-  background: var(--accent);
+  --rim: var(--accent);
+  --face: var(--accent);
   color: #FFFFFF;
   font-size: 22px;
 }
 
-.btn-primary.is-down {
-  border-color: var(--accent-press);
-  background: var(--accent-press);
-}
-
 .btn-light {
-  border-color: #FFFFFF;
-  background: #FFFFFF;
+  --rim: #FFFFFF;
+  --face: #FFFFFF;
   font-size: 22px;
-}
-
-.btn-light.is-down {
-  background: var(--line);
 }
 
 /* 黑底上的次要按鈕 */
 .btn-ghost,
 .is-dark .btn-quiet {
-  border-color: var(--night-line);
-  background: transparent;
+  --rim: var(--night-line);
+  --face: transparent;
   color: #FFFFFF;
 }
 
@@ -443,12 +446,12 @@ html[data-muted] .mute-tag {
 
 .btn-ghost.is-down,
 .is-dark .btn-quiet.is-down {
-  background: #222222;
+  --face: #222222;
 }
 
 .btn:disabled {
-  border-color: var(--line);
-  background: var(--tint);
+  --rim: var(--line);
+  --face: var(--tint);
   color: var(--out);
   cursor: default;
   transform: none;
@@ -522,11 +525,25 @@ html[data-muted] .mute-tag {
 /* 上面是黑夜，下緣像闔著的眼皮 */
 .home-night {
   padding: calc(18px + var(--safe-t)) calc(var(--pad) + var(--safe-r)) 44px calc(var(--pad) + var(--safe-l));
+  position: relative;
+  color: #FFFFFF;
+}
+
+/* 夜晚的底和弧形的邊。只有它要裁成弧形，按鈕放在外面，按的時候才不用重算遮罩 */
+.home-back {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   border-radius: 0 0 50% 50% / 0 0 28px 28px;
   background: var(--ground);
-  color: #FFFFFF;
 }
+
+.home-back .scene {
+  bottom: auto;
+  height: 285px;
+}
+
+.home-night .home-in { position: relative; }
 
 .home-head {
   position: relative;
@@ -599,6 +616,7 @@ html[data-muted] .mute-tag {
   line-height: 1;
   cursor: pointer;
   transition: var(--press);
+  will-change: transform;
 }
 
 .stepper-btn.is-down {
@@ -672,6 +690,7 @@ html[data-muted] .mute-tag {
 .deck .card {
   cursor: pointer;
   transition: var(--press);
+  will-change: transform;
 }
 
 /* 牌按下去會縮一點 */
@@ -2233,7 +2252,6 @@ html[data-muted] .mute-tag {
 
 .result:not(.is-ended) .win {
   position: relative;
-  overflow: hidden;
   padding: 380px var(--pad) 34px;
   border-radius: 0 0 50% 50% / 0 0 28px 28px;
   background: var(--ground-day);
@@ -2738,6 +2756,11 @@ html[data-muted] .mute-tag {
   color: var(--ink);
 }
 
+.lid.is-full {
+  -webkit-clip-path: none;
+  clip-path: none;
+}
+
 .lid-page,
 .lid > .frame {
   height: 100%;
@@ -3009,14 +3032,17 @@ html[data-muted] .mute-tag {
     display: flex;
     flex-direction: column;
     height: var(--vh);
-    overflow-y: auto;
     padding-bottom: 24px;
-    border-radius: 0 32px 32px 0 / 0 50% 50% 0;
   }
+
+  .home-back { border-radius: 0 32px 32px 0 / 0 50% 50% 0; }
 
   .home-night .home-in {
     max-width: 460px;
+    min-height: 0;
     margin: auto;
+    padding: 0 2px 2px; /* 按鈕的框線才不會被切到 */
+    overflow-y: auto;
   }
 
   .home-title {
@@ -3052,7 +3078,9 @@ html[data-muted] .mute-tag {
 
   .home-title { font-size: 72px; }
 
-  .home-head { height: 236px; margin-top: -24px; margin-bottom: 8px; padding-top: calc(14px + var(--safe-t)); }
+  .home-head { flex: none; height: 222px; margin-top: -24px; margin-bottom: 8px; padding-top: calc(14px + var(--safe-t)); }
+
+  .home-back .scene { height: 218px; }
 
   .counts { margin: 12px 0 16px; }
 
@@ -3111,10 +3139,6 @@ html[data-muted] .mute-tag {
   pointer-events: none;
 }
 
-.scene.is-night { background: var(--sky); }
-
-.scene.is-day { background: var(--sky-day); }
-
 .scene-box {
   position: absolute;
   left: 50%;
@@ -3143,7 +3167,7 @@ html[data-muted] .mute-tag {
   height: 100%;
 }
 
-.home-head .scene-box { margin-bottom: -46.5%; }
+.home-back .scene-box { margin-bottom: -46.5%; }
 
 /* 看不到的那張不要在後面一直動 */
 #scene .scene { display: none; }
@@ -3151,17 +3175,8 @@ html[data-muted] .mute-tag {
 html:not([data-stage]) #scene .is-day,
 html[data-stage="dark"] #scene .is-night { display: block; }
 
-/* 晚上的字疊在村子上：蓋一層暗的 */
-html[data-stage="dark"] #scene .is-night::after,
-.lid > .is-night::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: #000000;
-  opacity: 0.42;
-}
-
-.lid > .is-night::after { opacity: 0.55; }
+/* 天亮有自己的一張 */
+#scene.is-covered { display: none; }
 
 .lid > .frame,
 .lid > .screen { position: relative; }

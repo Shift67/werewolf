@@ -1,7 +1,7 @@
 // 白天在圓桌上的四個畫面：天亮公布、遺言、發言、平票再說一次。
 
 import { h, topbar, setStage } from './dom.js';
-import { createScene } from './scene.js';
+import { createScene, coverScene } from './scene.js';
 import { createTable } from './table.js';
 import { createCaption } from './caption.js';
 import { createLid } from './lid.js';
@@ -35,6 +35,7 @@ export const dawn = {
     const told = []; // 主持人已經說出身分的人
     setStage('black'); // 眼皮打開前底下是全黑
     const lit = setTimeout(() => setStage(), LID_MS);
+    coverScene(true);
 
     const cap = createCaption();
     const table = createTable(g.players);
@@ -82,6 +83,7 @@ export const dawn = {
         cap.destroy();
         table.destroy();
         clearTimeout(lit);
+        coverScene(false);
         setStage();
       },
     };

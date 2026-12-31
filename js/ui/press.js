@@ -8,15 +8,17 @@ import { PRESS_MIN_MS } from '../config.js';
 const TARGET = 'button, summary';
 
 export function installPress() {
-  let now = null; // { el, id, at, x, y }
+  let now = null; // { el, id, at, box }
+  const ups = new WeakMap(); // 每顆放開過幾次
   const release = () => {
     if (!now) return;
     const { el, at } = now;
     now = null;
     const again = performance.now();
-    el.dataset.pressed = String(again);
+    let up = ups.get(el) || 0;
+    ups.set(el, up += 1);
     // 同一顆又被按下去的話，上一次的放開就不算
-    setTimeout(() => { if (now?.el !== el && el.dataset.pressed === String(again)) { el.classList.remove('is-down'); delete el.dataset.pressed; } },
+    setTimeout(() => { if (now?.el !== el && ups.get(el) === up) el.classList.remove('is-down'); },
       Math.max(0, PRESS_MIN_MS - (again - at)));
   };
   document.addEventListener('pointerdown', (e) => {
@@ -29,7 +31,7 @@ export function installPress() {
   // 滑出去就彈回來：放開不會算
   document.addEventListener('pointermove', (e) => {
     if (!now || e.pointerId !== now.id) return;
-    const r = now.el.getBoundingClientRect();
+    const r = now.box || (now.box = now.el.getBoundingClientRect()); // 只量一次，每次都量會拖慢
     const far = 24;
     if (e.clientX < r.left - far || e.clientX > r.right + far || e.clientY < r.top - far || e.clientY > r.bottom + far) release();
   }, { capture: true, passive: true });

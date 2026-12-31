@@ -12,7 +12,7 @@ const IME_MS = 100; // 選完字之後這麼久內的 Enter，是選字用的，
 export function createNames({ getNames, setName, commit, reorder }) {
   const list = h('ol', { class: 'names' });
   const inputs = () => [...list.querySelectorAll('.name-input')];
-  const fitAll = () => inputs().forEach(fitInput);
+  const fitAll = () => fitInputs(inputs());
   window.addEventListener('resize', fitAll);
 
   function finish(i, input) {
@@ -146,10 +146,11 @@ export function createNames({ getNames, setName, commit, reorder }) {
   return { el: list, render, markDuplicates, destroy() { window.removeEventListener('resize', fitAll); } };
 }
 
-/** 名字欄位的高度跟著內容長：名字長就多一行，不會被截掉。 */
-function fitInput(el) {
-  if (!el.isConnected) return;
-  el.style.height = 'auto';
-  const border = el.offsetHeight - el.clientHeight;
-  el.style.height = `${el.scrollHeight + border}px`;
+/** 名字欄位的高度跟著內容長：名字長就多一行，不會被截掉。全部先量完再一起改，畫面只要重排一次。 */
+function fitInputs(els) {
+  const list = els.filter((el) => el.isConnected);
+  list.forEach((el) => { el.style.height = 'auto'; });
+  const heights = list.map((el) => el.scrollHeight + el.offsetHeight - el.clientHeight);
+  list.forEach((el, i) => { el.style.height = `${heights[i]}px`; });
 }
+const fitInput = (el) => fitInputs([el]);

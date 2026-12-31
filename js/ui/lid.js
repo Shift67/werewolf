@@ -9,9 +9,21 @@ export function createLid({ open = false, light = false } = {}) {
     class: `lid${light ? ' lid-light' : ''}${open ? ' is-open' : ''}`,
     style: { '--lid-ms': `${LID_MS}ms` },
   });
+  let timer = 0;
   return {
     el,
-    open() { void el.offsetWidth; el.classList.add('is-open'); },
-    close() { void el.offsetWidth; el.classList.remove('is-open'); },
+    open() {
+      void el.offsetWidth;
+      el.classList.add('is-open');
+      // 完全打開後就不用裁了。一直裁著的話，按任何按鈕整個畫面都要重算一次遮罩，會掉格
+      clearTimeout(timer);
+      timer = setTimeout(() => el.classList.add('is-full'), LID_MS + 60);
+    },
+    close() {
+      clearTimeout(timer);
+      el.classList.remove('is-full');
+      void el.offsetWidth;
+      el.classList.remove('is-open');
+    },
   };
 }

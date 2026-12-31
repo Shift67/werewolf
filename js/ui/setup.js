@@ -188,7 +188,8 @@ export function mount(root, ctx) {
   root.append(
     h('div', { class: 'home' },
       h('section', { class: 'home-night', 'aria-label': '人數和身分' },
-        h('header', { class: 'home-head' }, createScene({ cls: 'hero' }), h('h1', { class: 'home-title' }, '狼人殺'), h('p', { class: 'home-lead' }, '平板當主持人，大家都能玩。')),
+        h('div', { class: 'home-back', 'aria-hidden': 'true' }, createScene({ cls: 'hero' })), // 弧形只裁背景，不裁按鈕
+        h('header', { class: 'home-head' }, h('h1', { class: 'home-title' }, '狼人殺'), h('p', { class: 'home-lead' }, '平板當主持人，大家都能玩。')),
         h('div', { class: 'home-in' },
           h('div', { class: 'counts' }, count('玩家', countStep.el), count('狼人', wolfStep.el, 'count-wolf')),
           deck.el,

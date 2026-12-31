@@ -18,6 +18,8 @@ import { afterPaint } from '../device.js';
 import { HOLD_MS, NIGHT_GAP_DEG, TAP_GUARD_MS } from '../config.js';
 import { ROLE, isSafeNight, isWolfSide, num, nightPhases, spreadAngles, facing } from '../game.js';
 
+const NIGHT_DIM = 0.55; // 背景壓暗多少。每個角色都一樣
+
 export function mount(root, ctx, state, { from = 'intro' } = {}) {
   const game = () => ctx.store.get().game;
   const g0 = game();
@@ -112,7 +114,7 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
     const act = (type, target) => { ctx.actions.nightAct(type, target); redraw(); };
     refresh = () => b.paint(alive ? ROLE[phase].night.view({ g: game(), ui, act, redraw, done: finish }) : { lines: ['無人行動'] });
     // 每個角色看到的背景都一樣：村子睡了，燈全關
-    lid.el.replaceChildren(createScene({ cls: 'is-asleep' }), h('div', { class: 'night' },
+    lid.el.replaceChildren(createScene({ dim: NIGHT_DIM, cls: 'is-asleep' }), h('div', { class: 'night' },
       h('div', { class: 'night-time', 'aria-hidden': 'true' }, bar), b.el));
     countdown = { bar, from: null, ms: 0 };
     locked = false;
@@ -206,7 +208,8 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
   if (prev) {
     prev.inert = true;
     lid.el.classList.add('lid-light', 'is-open');
-    lid.el.append(createScene({ day: !prev.querySelector('.is-dark') && !prev.classList.contains('is-dark') }), prev);
+    const day = !prev.querySelector('.is-dark') && !prev.classList.contains('is-dark');
+    lid.el.append(createScene({ day, dim: day ? 0 : NIGHT_DIM }), prev);
     lid.close();
     setTimeout(() => {
       prev.previousSibling?.remove();

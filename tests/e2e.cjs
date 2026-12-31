@@ -361,6 +361,8 @@ const TESTS = {
     // 手感：一碰就壓下去，點很快也會壓著一下子，放開和滑出去都會彈回來，不會卡在按下去的樣子
     const down = () => p.locator('.is-down').count(); const mid = await p.mid('.start-bar .btn');
     await sleep(200); let up = await p.finger([mid], 0); await sleep(30); assert.equal(await down(), 1, '碰到沒有壓下去');
+    const moving = await p.evaluate(() => [...new Set(document.getAnimations().filter((a) => a.effect?.target?.closest?.('.btn')).map((a) => a.transitionProperty))]);
+    assert.deepEqual(moving, ['transform'], `按鈕只能移動，其他動畫 iPad 會掉格：${moving}`);
     await sleep(200); up = await p.finger([mid, [mid[0], mid[1] - 200]], 60).catch(() => up); await sleep(300); assert.equal(await down(), 0, '滑出去沒有彈回來'); await up(); await sleep(200); assert.equal(await down(), 0, '放開沒有彈回來');
     assert.ok(await p.isVisible('.deck'), '滑出去放開不能算按到');
     // 點職業牌：亮暗切換、說明跟著換；人不夠的不能開，加人以後就可以；重新整理還記得

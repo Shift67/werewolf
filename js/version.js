@@ -1,11 +1,18 @@
 // 公開版本號和更新紀錄：只寫在這裡，畫面和 CHANGELOG.md 都照這份。
 // 每次上線版本號加 0.1（v1.9 的下一版是 v1.10），最新的放最上面，每版最多 6 條。
 
-export const VERSION = '2.0';
+export const VERSION = '2.1';
 
 export const CREDIT = 'by 大鼻子哥布林';
 
 export const CHANGELOG = [
+  {
+    version: '2.1',
+    items: [
+      '按按鈕更順：動畫只移動，不用每一格重畫',
+      '背景合成一張底圖，平板比較不吃力，樣子不變',
+    ],
+  },
   {
     version: '2.0',
     items: [
