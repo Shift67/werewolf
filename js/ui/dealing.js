@@ -8,6 +8,7 @@
 
 import { h, phrases, topbar, nameStyle, setStage } from './dom.js';
 import { seatDots } from './seatmap.js';
+import { setVillageLights } from './scene.js';
 import { createTable } from './table.js';
 import { createNote } from './note.js';
 import { createCaption } from './caption.js';
@@ -61,7 +62,9 @@ export function mount(root, ctx) {
     if (cleanupLook) { cleanupLook(); cleanupLook = null; }
     root.replaceChildren();
     ctx.guardTaps(); // 上一頁的連點不能按到這一頁，不然會跳過一個人
-    setDark(mode === 'handoff' && game().dealing.index < game().players.length);
+    const { dealing, players } = game();
+    setDark(dealing.index < players.length);
+    setVillageLights(1 - dealing.index / players.length); // 每看完一個人，村子就關掉幾盞燈
     if (mode === 'black') {
       root.append(h('div', { class: 'blackout', 'aria-hidden': 'true' }));
       return;

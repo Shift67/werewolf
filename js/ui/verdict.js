@@ -3,6 +3,7 @@
 // 沒人出局（又平票、全部棄票）：只說一句，直接天黑。
 
 import { h, topbar, setStage } from './dom.js';
+import { setVillageLights } from './scene.js';
 import { roleCard } from './roleart.js';
 import { createCaption } from './caption.js';
 import { ensureSound } from './soundcheck.js';
@@ -32,6 +33,7 @@ export function mount(root, ctx, state) {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     root.classList.add('is-dark');
     setStage('dark');
+    setVillageLights(1);
     lines = [`out_${num(id)}`, ...(g.rules.reveal ? [`is_${p.role}`] : [])];
     const len = Math.max(1, Array.from(p.name).length);
     slip = h('div', { class: 'out-slip paper-grain' },

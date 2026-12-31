@@ -63,10 +63,15 @@ export function segmented({ label, options, value, onChange }) {
     onClick: () => {
       for (const b of btns) b.setAttribute('aria-pressed', 'false');
       btns[options.indexOf(o)].setAttribute('aria-pressed', 'true');
+      el.style.setProperty('--at', String(options.indexOf(o)));
       onChange(o.value);
     },
   }, o.label));
-  return h('div', { class: 'segmented', role: 'group', 'aria-label': label }, btns);
+  // 選中的那塊底會滑過去
+  const el = h('div', {
+    class: 'segmented', role: 'group', 'aria-label': label, style: { '--n': String(options.length), '--at': String(options.findIndex((o) => o.value === value)) },
+  }, h('i', { class: 'seg-thumb', 'aria-hidden': 'true' }), btns);
+  return el;
 }
 
 export function fold(title, ...body) {

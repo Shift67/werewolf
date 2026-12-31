@@ -1,6 +1,7 @@
 // 白天在圓桌上的四個畫面：天亮公布、遺言、發言、平票再說一次。
 
 import { h, topbar, setStage } from './dom.js';
+import { createScene } from './scene.js';
 import { createTable } from './table.js';
 import { createCaption } from './caption.js';
 import { createLid } from './lid.js';
@@ -44,7 +45,7 @@ export const dawn = {
     }, pendingOut(g) ? pendingOut(g).spec.button : gameWinner(g) ? '看結果' : hasWords ? '留遺言' : '開始發言');
     const actions = h('div', { class: 'actions is-hidden' }, btn);
     const lid = createLid({ light: true });
-    lid.el.append(h('div', { class: 'lid-page frame' }, topbar(ctx, dayLabel(g)), cap.el, table.el, actions));
+    lid.el.append(createScene({ day: true, cls: 'is-rising' }), h('div', { class: 'lid-page frame' }, topbar(ctx, dayLabel(g)), cap.el, table.el, actions));
     root.append(lid.el);
     const paint = (text) => table.set({ angles: g.angles, out: [...old, ...shown], roles: knownRoles(g, [...old, ...told]), text });
     paint({ main: '天亮了' });

@@ -185,6 +185,7 @@ const TESTS = {
       const roles = ['WSTVVV', 'SWTVVV', 'TSWVVV', 'VSTWVV', 'GSTWVV', 'HSTWVV'][i]; // 都看 1 號，只有身分不同
       const p = await open(browser, { size, game: save(roles, 'DEALING', { names, dealing: { index: 0, seen: Array(6).fill(false) } }) });
       await go(p); await sleep(700); await p.press('.btn-light'); await sleep(500);
+      await p.addStyleTag({ content: '#scene { visibility: hidden; }' }); // 後面的星星會動，跟身分無關，不要算進去
       const shut = await p.locator('.note').screenshot();
       const up = await p.finger([await p.mid('.note-hint')], 500);
       const boxes = await p.evaluate(() => [...document.querySelectorAll('.note-back .role-art, .note-word, .note-sub, .note-content')].map((e) => { const r = e.getBoundingClientRect(); return [e.className?.baseVal ?? e.className, Math.round(r.top), Math.round(r.height)]; }));
@@ -357,6 +358,11 @@ const TESTS = {
     await p.press(plus); assert.equal(await p.textContent('.start-reason'), ''); await p.press(more);
     assert.ok((await p.textContent('.start-reason')).includes('第一個好人出局就結束')); assert.ok(await p.isEnabled('.start-bar .btn'));
     await p.press(minus); assert.equal(await p.textContent('.start-reason'), '');
+    // 手感：一碰就壓下去，點很快也會壓著一下子，放開和滑出去都會彈回來，不會卡在按下去的樣子
+    const down = () => p.locator('.is-down').count(); const mid = await p.mid('.start-bar .btn');
+    await sleep(200); let up = await p.finger([mid], 0); await sleep(30); assert.equal(await down(), 1, '碰到沒有壓下去');
+    await sleep(200); up = await p.finger([mid, [mid[0], mid[1] - 200]], 60).catch(() => up); await sleep(300); assert.equal(await down(), 0, '滑出去沒有彈回來'); await up(); await sleep(200); assert.equal(await down(), 0, '放開沒有彈回來');
+    assert.ok(await p.isVisible('.deck'), '滑出去放開不能算按到');
     // 點職業牌：亮暗切換、說明跟著換；人不夠的不能開，加人以後就可以；重新整理還記得
     await tapCard('守衛'); assert.equal(await cards(), '狼1 預言家女巫 民1'); assert.ok(/6 人以上才能上場/.test(await p.textContent('.deck-note')));
     await tapCard('預言家'); assert.equal(await cards(), '狼1 女巫 民2'); assert.equal(await p.textContent('.deck-note b'), '預言家'); await tapCard('女巫'); assert.equal(await cards(), '狼1  民3'); assert.ok(await p.isEnabled('.start-bar .btn'));
@@ -533,7 +539,7 @@ const TESTS = {
     await p.goto(BASE);
     await p.evaluate(async () => { await caches.open('who-is-undercover-v13'); await caches.open('werewolf-v0.9'); });
     await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 });
-    const r = await p.evaluate(async () => { const keys = await caches.keys(); const mine = keys.find((k) => k.startsWith('werewolf-v1')); const q = (await (await caches.open(mine)).keys()).map((x) => x.url); return { keys, voice: q.filter((x) => x.endsWith('.mp3')).length, font: q.filter((x) => x.endsWith('.woff2')).length }; });
+    const r = await p.evaluate(async () => { const keys = await caches.keys(); const mine = keys.find((k) => k.startsWith('werewolf-v') && k !== 'werewolf-v0.9'); const q = (await (await caches.open(mine)).keys()).map((x) => x.url); return { keys, voice: q.filter((x) => x.endsWith('.mp3')).length, font: q.filter((x) => x.endsWith('.woff2')).length }; });
     assert.ok(r.keys.includes('who-is-undercover-v13'), '不能刪別的遊戲的快取'); assert.equal(r.voice, VOICES); assert.equal(r.font, 4);
     await c.setOffline(true); await p.reload();
     p.on('console', (m) => errors.push(m.text()));

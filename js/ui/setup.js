@@ -3,7 +3,7 @@
 
 import { credit } from './credit.js';
 import { h, setStage } from './dom.js';
-import { roleArt } from './roleart.js';
+import { createScene } from './scene.js';
 import { createCaption } from './caption.js';
 import { createSeatMap } from './seatmap.js';
 import { createDeck } from './deck.js';
@@ -188,12 +188,8 @@ export function mount(root, ctx) {
   root.append(
     h('div', { class: 'home' },
       h('section', { class: 'home-night', 'aria-label': '人數和身分' },
+        h('header', { class: 'home-head' }, createScene({ cls: 'hero' }), h('h1', { class: 'home-title' }, '狼人殺'), h('p', { class: 'home-lead' }, '平板當主持人，大家都能玩。')),
         h('div', { class: 'home-in' },
-          h('header', { class: 'home-head' },
-            h('div', null,
-              h('h1', { class: 'home-title' }, '狼人殺'),
-              h('p', { class: 'home-lead' }, '平板當主持人，大家都能玩。')),
-            h('div', { class: 'home-eye is-wolf' }, roleArt('eye'))),
           h('div', { class: 'counts' }, count('玩家', countStep.el), count('狼人', wolfStep.el, 'count-wolf')),
           deck.el,
           h('button', { type: 'button', class: 'btn btn-ghost', onClick: () => openHowto(roles(), mode) }, '第一次玩？看玩法'))),

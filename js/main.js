@@ -1,5 +1,7 @@
 // 進入點：載入設定、畫面切換、中斷與重新整理後的「繼續」。
 
+import { installScene } from './ui/scene.js';
+import { installPress } from './ui/press.js';
 import { createStore, IN_GAME } from './state.js';
 import { loadSettings, sanitizeSettings, saveSettings } from './settings.js';
 import { remove } from './storage.js';
@@ -322,6 +324,8 @@ function installTapSound() {
 }
 
 function boot() {
+  installScene();
+  installPress();
   installGuards();
   installTapGuard();
   installTapSound();

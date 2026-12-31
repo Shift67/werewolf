@@ -1,11 +1,20 @@
 // 公開版本號和更新紀錄：只寫在這裡，畫面和 CHANGELOG.md 都照這份。
 // 每次上線版本號加 0.1（v1.9 的下一版是 v1.10），最新的放最上面，每版最多 6 條。
 
-export const VERSION = '1.9';
+export const VERSION = '2.0';
 
 export const CREDIT = 'by 大鼻子哥布林';
 
 export const CHANGELOG = [
+  {
+    version: '2.0',
+    items: [
+      '背景換成會動的村子：晚上星星閃、燈一盞一盞關，天亮太陽升起、煙囪冒煙',
+      '狼人贏的時候，三道爪痕劃過村子',
+      '按鈕有厚度了：手指一碰就壓下去，放開會彈回來',
+      '開關、選項、加減、選號碼都有各自的動畫',
+    ],
+  },
   {
     version: '1.9',
     items: [

@@ -9,6 +9,7 @@
 
 import { h, hush, setStage } from './dom.js';
 import { roleArt } from './roleart.js';
+import { createScene } from './scene.js';
 import { createLid } from './lid.js';
 import { createCaption } from './caption.js';
 import { createNightRunner, fakePace, planNight } from '../night.js';
@@ -110,7 +111,8 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
     const redraw = () => refresh?.();
     const act = (type, target) => { ctx.actions.nightAct(type, target); redraw(); };
     refresh = () => b.paint(alive ? ROLE[phase].night.view({ g: game(), ui, act, redraw, done: finish }) : { lines: ['無人行動'] });
-    lid.el.replaceChildren(h('div', { class: 'night' },
+    // 每個角色看到的背景都一樣：村子睡了，燈全關
+    lid.el.replaceChildren(createScene({ cls: 'is-asleep' }), h('div', { class: 'night' },
       h('div', { class: 'night-time', 'aria-hidden': 'true' }, bar), b.el));
     countdown = { bar, from: null, ms: 0 };
     locked = false;
@@ -204,9 +206,10 @@ export function mount(root, ctx, state, { from = 'intro' } = {}) {
   if (prev) {
     prev.inert = true;
     lid.el.classList.add('lid-light', 'is-open');
-    lid.el.append(prev);
+    lid.el.append(createScene({ day: !prev.querySelector('.is-dark') && !prev.classList.contains('is-dark') }), prev);
     lid.close();
     setTimeout(() => {
+      prev.previousSibling?.remove();
       prev.remove();
       lid.el.classList.remove('lid-light');
     }, parseFloat(lid.el.style.getPropertyValue('--lid-ms')) + 50);

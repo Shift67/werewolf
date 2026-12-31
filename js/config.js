@@ -91,3 +91,6 @@ export const NIGHT_GAP_DEG = 27;
 
 // 最後一票投下去後，先停多久才開票（毫秒）。這段時間還可以收回。調高：有更多時間反悔。
 export const LAST_VOTE_HOLD_MS = 1500;
+
+// 按鈕按下去至少壓著多久才彈回來（毫秒）。調高：回彈更明顯，但動作快的人會覺得黏。
+export const PRESS_MIN_MS = 90;

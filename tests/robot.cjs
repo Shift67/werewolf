@@ -323,7 +323,7 @@ class Robot {
 
   // ---------- 一局 ----------
   async play() {
-    Object.assign(this, { roles: [], dead: {}, round: 0, potions: { save: true, poison: true }, hadDeath: false, story: [], caps: [], called: new Set(), missed: 0, seen: 0, moved: Date.now(), messed: this.messed || {}, dragged: false, muted: false });
+    Object.assign(this, { roles: [], dead: {}, round: 0, night: null, potions: { save: true, poison: true }, hadDeath: false, story: [], caps: [], called: new Set(), missed: 0, seen: 0, moved: Date.now(), messed: this.messed || {}, dragged: false, muted: false });
     this.wild = this.rnd.pick([0, 0.02, 0.06]);
     await this.press('開始', (ui) => ui.screen === 'dealing');
     await this.deal();

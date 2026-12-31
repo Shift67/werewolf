@@ -1,7 +1,8 @@
 // RESULT 結果：哪邊贏、每個人的身分和怎麼出局、每晚和每次投票發生什麼事。
-// 狼人贏：上面整塊紅的。好人贏：白的，眼睛睜開。「再來一局」一次點擊就重新發身分。
+// 狼人贏：晚上的村子劃過三道紅色爪痕。好人贏：太陽從村子後面升起。「再來一局」一次點擊就重新發身分。
 
 import { h, setStage } from './dom.js';
+import { createScene } from './scene.js';
 import { roleArt, roleCard } from './roleart.js';
 import { createCaption } from './caption.js';
 import { sayLines, stopVoice } from '../voice.js';
@@ -46,7 +47,7 @@ export function mount(root, ctx, state, { arrived = false } = {}) {
   const { winner } = g.result;
   const win = modeOf(g.mode).wins.find((w) => w.team === winner) || ENDED;
   const cap = createCaption('sr-only');
-  setStage(winner === 'wolf' ? 'wolf' : null);
+  setStage(winner === 'ended' ? 'ended' : `${winner}-win`);
 
   const people = g.players.map((p, i) => h('li', {
     class: `person${p.alive ? '' : ' is-out'}${isWinner(p, winner) ? ' is-win' : ''}`,
@@ -63,8 +64,8 @@ export function mount(root, ctx, state, { arrived = false } = {}) {
   root.append(
     h('div', { class: `result is-${winner}` },
       h('header', { class: 'win' },
-        h('div', { class: 'win-art' }, roleArt(win.art)),
-        h('h1', { class: 'result-title' }, win.title),
+        winner === 'ended' ? h('div', { class: 'win-art' }, roleArt(win.art)) : createScene({ day: winner === 'good', claws: winner === 'wolf', cls: 'hero is-rising' }),
+        h('h1', { class: 'result-title', 'aria-label': win.title }, Array.from(win.title, (ch, i) => h('span', { style: { '--n': String(i) } }, ch))),
         h('p', { class: 'result-sub' }, win.reason(teamCounts(g.players))),
         cap.el),
       h('div', { class: 'result-in' },

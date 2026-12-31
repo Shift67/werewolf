@@ -36,7 +36,7 @@ export function phrases(text) {
 }
 
 /**
- * 整頁的底色：home 首頁（上面是黑的）、dark 傳平板、black 晚上、wolf 狼人贏，不給就是白天。
+ * 整頁的底色：home 首頁、dark 傳平板和投票出局（晚上的村子）、black 晚上、wolf-win 和 good-win 結果頁，不給就是白天。
  * 瀏覽器的工具列也跟著變，晚上才不會有一條白的在發亮。
  */
 export function setStage(stage = null) {
